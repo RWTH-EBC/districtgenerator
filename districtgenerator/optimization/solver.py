@@ -9,7 +9,7 @@ from contextlib import redirect_stdout
 from datetime import datetime
 
 from pyomo.environ import SolverFactory
-from districtgenerator.config.settings import PyomoConfig
+from districtgenerator.settings.defaults import PyomoConfig
 
 # --- Global constants for solver ---
 SUPPORTED_SOLVERS = ['gurobi', 'cbc', 'glpk', 'highs', 'scip']

@@ -2,10 +2,10 @@
 """
 Guards for the .env configuration files.
 
-- .env.CONFIG.EXAMPLE must equal the version generated from config.py
+- .env.CONFIG.EXAMPLE must equal the version generated from defaults.py
   (catches accidental commits of a locally edited EXAMPLE).
-- Uncommenting every line of the EXAMPLE must reproduce the defaults of config.py.
-- Every key in a tracked .env.CONFIG.* profile must belong to a field in config.py
+- Uncommenting every line of the EXAMPLE must reproduce the defaults of defaults.py.
+- Every key in a tracked .env.CONFIG.* profile must belong to a field in defaults.py
   (catches typos / renamed parameters that would otherwise be ignored silently).
 """
 
@@ -13,7 +13,7 @@ import re
 import unittest
 from pathlib import Path
 
-from districtgenerator.config import generate_env_example as gen
+from districtgenerator.settings import generate_env_example as gen
 
 DATA_DIR = gen.EXAMPLE_PATH.parent
 KEY_RE = re.compile(r"^\s*([A-Za-z0-9_]+)\s*=")
@@ -25,13 +25,13 @@ class TestEnvConfig(unittest.TestCase):
         current = gen.EXAMPLE_PATH.read_text(encoding="utf-8")
         self.assertEqual(
             current, gen.render(),
-            "\n.env.CONFIG.EXAMPLE differs from settings.py. It is generated and must not be edited by hand.\n"
-            "If settings.py changed, run: python -m districtgenerator.config.generate_env_example\n"
+            "\n.env.CONFIG.EXAMPLE differs from defaults.py. It is generated and must not be edited by hand.\n"
+            "If defaults.py changed, run: python -m districtgenerator.settings.generate_env_example\n"
             "If you only wanted to change values for yourself, put them into your own .env.CONFIG file "
-            "and restore the EXAMPLE with: git restore districtgenerator/data/config/.env.CONFIG.EXAMPLE")
+            "and restore the EXAMPLE with: git restore districtgenerator/data/inputs/configs/.env.CONFIG.EXAMPLE")
 
     def test_example_roundtrip_equals_defaults(self):
-        from districtgenerator.config import settings as s
+        from districtgenerator.settings import defaults as s
 
         active = "\n".join(re.sub(r"^# ([A-Z0-9_]+=)", r"\1", line) for line in gen.render().splitlines())
         tmp = DATA_DIR / ".env.CONFIG._ROUNDTRIP_TEST"

@@ -201,7 +201,7 @@ class Users:
         """
         Generate number of flats and main rooms for different building types.
         Possible building types are: single family house (SFH), terraced house (TH),multifamily house (MFH),
-        apartment block (AB), defined non-residential building types (see non_residential_behavior.json and config.py)
+        apartment block (AB), defined non-residential building types (see non_residential_behavior.json and settings/defaults.py)
 
         Parameters
         ----------
