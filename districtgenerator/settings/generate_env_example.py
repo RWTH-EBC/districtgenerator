@@ -1,18 +1,18 @@
 # -*- coding: utf-8 -*-
 """
-Generate ``data/inputs/configs/.env.CONFIG.EXAMPLE`` from ``settings.py``.
+Generate ``data/inputs/configs/.env.CONFIG.EXAMPLE`` from ``defaults.py``.
 
-``settings.py`` is the single source of truth for all default values. The
+``defaults.py`` is the single source of truth for all default values. The
 EXAMPLE file is only a template: it lists every parameter that can be
 overridden, with its default value, description and unit, all commented out.
 It is generated from the source code and must not be edited by hand.
 
 Usage
 -----
-    python -m districtgenerator.config.generate_env_example          # write file
-    python -m districtgenerator.config.generate_env_example --check  # exit 1 if outdated
+    python -m districtgenerator.settings.generate_env_example          # write file
+    python -m districtgenerator.settings.generate_env_example --check  # exit 1 if outdated
 
-The script only parses ``settings.py`` (ast/tokenize) and does not import it,
+The script only parses ``defaults.py`` (ast/tokenize) and does not import it,
 so it runs without the package dependencies.
 """
 
@@ -26,18 +26,18 @@ from pathlib import Path
 
 from districtgenerator.utilities.paths import CONFIGS_DIR
 
-CONFIG_PATH = Path(__file__).resolve().parent / "settings.py"
+CONFIG_PATH = Path(__file__).resolve().parent / "defaults.py"
 EXAMPLE_PATH = Path(CONFIGS_DIR) / ".env.CONFIG.EXAMPLE"
 
 HEADER = """\
 # =============================================================================
-# AUTO-GENERATED FROM districtgenerator/config/settings.py - DO NOT EDIT.
+# AUTO-GENERATED FROM districtgenerator/settings/defaults.py - DO NOT EDIT.
 # Regenerate with:
-#   python -m districtgenerator.config.generate_env_example
+#   python -m districtgenerator.settings.generate_env_example
 # =============================================================================
 #
 # This file is a TEMPLATE. It lists every parameter that can be overridden,
-# together with its default value from settings.py. All lines are commented out,
+# together with its default value from defaults.py. All lines are commented out,
 # so loading this file changes nothing.
 #
 # How to override values:
@@ -60,7 +60,7 @@ HEADER = """\
 @dataclass
 class EnvField:
     config_class: str
-    name: str          # field name in settings.py
+    name: str          # field name in defaults.py
     env_name: str      # name in the .env file (prefix + name, upper case)
     value: str         # default value formatted for .env
     comments: list     # comment lines (without leading "#")
@@ -123,11 +123,11 @@ def _global_config_order(tree):
                     order.append(ast.literal_eval(stmt.annotation) if isinstance(stmt.annotation, ast.Constant)
                                  else ast.unparse(stmt.annotation))
             return order
-    raise RuntimeError("GlobalConfig not found in settings.py")
+    raise RuntimeError("GlobalConfig not found in defaults.py")
 
 
 def collect_fields(config_path=CONFIG_PATH):
-    """Parse settings.py and return {class name: (docstring line, [EnvField, ...])} in GlobalConfig order."""
+    """Parse defaults.py and return {class name: (docstring line, [EnvField, ...])} in GlobalConfig order."""
     source = Path(config_path).read_text(encoding="utf-8")
     tree = ast.parse(source)
     comments, comment_only = _read_comments(source)
@@ -173,7 +173,7 @@ def main(argv=None):
         current = EXAMPLE_PATH.read_text(encoding="utf-8") if EXAMPLE_PATH.exists() else ""
         if current != content:
             print(f"{EXAMPLE_PATH} is outdated or was edited by hand. "
-                  f"Run: python -m districtgenerator.config.generate_env_example")
+                  f"Run: python -m districtgenerator.settings.generate_env_example")
             return 1
         print("EXAMPLE is up to date.")
         return 0

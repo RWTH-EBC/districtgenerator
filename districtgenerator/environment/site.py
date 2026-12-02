@@ -8,7 +8,7 @@ import holidays as hol
 import openpyxl
 import pandas as pd
 
-from districtgenerator.config.settings import LocationConfig
+from districtgenerator.settings.defaults import LocationConfig
 from districtgenerator.utilities.paths import REFERENCE_DIR
 
 

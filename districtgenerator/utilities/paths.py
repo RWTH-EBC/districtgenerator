@@ -11,7 +11,7 @@ DATA_DIR = os.path.join(PACKAGE_DIR, "data")
 #: has the same subfolders.
 INPUTS_DIR = os.path.join(DATA_DIR, "inputs")
 
-#: Configuration files (``.env.CONFIG.*``) that override the defaults of ``config/settings.py``.
+#: Configuration files (``.env.CONFIG.*``) that override the defaults of ``settings/defaults.py``.
 CONFIGS_DIR = os.path.join(INPUTS_DIR, "configs")
 
 #: Scenario files (.csv) with the buildings of a district.

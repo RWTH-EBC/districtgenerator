@@ -56,7 +56,7 @@ def create_project(project_path):
     if not os.path.isfile(scenario_file):
         shutil.copyfile(os.path.join(SCENARIOS_DIR, "example_decentral.csv"), scenario_file)
 
-    # The configuration file overrides the defaults of config/settings.py. The template lists all parameters,
+    # The configuration file overrides the defaults of settings/defaults.py. The template lists all parameters,
     # uncomment and change the ones you need.
     config_file = os.path.join(configs_path, ".env.CONFIG.MYPROJECT")
     if not os.path.isfile(config_file):

@@ -18,7 +18,7 @@ from districtgenerator.utilities.paths import CONFIGS_DIR
 
 #############################
 # NOTE: After changing parameters, defaults or their comments in this file, regenerate the template:
-#   python -m districtgenerator.config.generate_env_example
+#   python -m districtgenerator.settings.generate_env_example
 #############################
 
 ### Helper functions ###
@@ -1449,7 +1449,7 @@ def load_global_config(env_file: Optional[str] = None,
     """
     if env_file is None:
         env_file_path = None
-        print("Using config: defaults from settings.py")
+        print("Using config: defaults from defaults.py")
     else:
         env_file = os.fspath(env_file)
         if os.path.isabs(env_file):

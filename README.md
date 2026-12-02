@@ -123,7 +123,7 @@ The example_decentral.csv file can be used as [template](https://github.com/RWTH
 
 ### Additional configuration categories and input data
 
-All default values are defined in [settings.py](https://github.com/RWTH-EBC/districtgenerator/blob/master/districtgenerator/config/settings.py), which is the single
+All default values are defined in [defaults.py](https://github.com/RWTH-EBC/districtgenerator/blob/master/districtgenerator/settings/defaults.py), which is the single
 source of truth. General modeling assumptions are managed through Pydantic-based configuration classes. Without
 `env_path`, the Datahandler uses these defaults.
 
@@ -133,8 +133,8 @@ To override values, create your own file in [data/inputs/configs](https://github
 
 [.env.CONFIG.EXAMPLE](https://github.com/RWTH-EBC/districtgenerator/blob/master/districtgenerator/data/inputs/configs/.env.CONFIG.EXAMPLE) lists all parameters with description,
 unit and default value. Copy the lines you need and remove the leading `# `. The EXAMPLE is generated from
-`settings.py` and must not be edited by hand. After changing `settings.py`, regenerate it with
-`python -m districtgenerator.config.generate_env_example`. Own files in `data/inputs` are
+`defaults.py` and must not be edited by hand. After changing `defaults.py`, regenerate it with
+`python -m districtgenerator.settings.generate_env_example`. Own files in `data/inputs` are
 ignored by git (except the shipped examples).
 
 The configuration includes assumptions and parameters related to location and weather, temporal resolution,
@@ -190,7 +190,7 @@ configs can still be used. Configuration files directly in `<project_path>` are 
 See [e11_own_project.py](https://github.com/RWTH-EBC/districtgenerator/blob/master/examples/e11_own_project.py) for a complete example.
 The former parameters `filePath` and `srcPath` are deprecated and ignored. 
 Fixed data such as the file format of the TRY weather data, the cooling load zones and the soil properties are constants
-in `config/settings.py` and cannot be changed via a config file.
+in `settings/defaults.py` and cannot be changed via a config file.
 
 In your own config file, set `RANDOM_SEED=42` for repeatable stochastic building and demand profiles; 
 leave it empty for unrestricted randomness. Set `DESIGN_ENERGY_HUB=True` to request an energy hub without a thermal network. 
