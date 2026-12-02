@@ -94,7 +94,7 @@ with its own assumptions, so different scenarios can be compared and the configu
 Within this example we show how to keep configuration files, scenario files and results in an own project folder
 outside the districtgenerator, e.g. when it is installed with pip. The folder can be located anywhere in your project,
 e.g. `data/districtgenerator`, has the subfolders `configs`, `scenarios` and `results` and is passed with
-`Datahandler(project_path=...)`. The example creates such a folder,
+`Datahandler(project_path=...)`. The example creates such a folder (by default `examples/data/districtgenerator`),
 copies an example scenario and the configuration template into it and generates the demand profiles.
 Working directly in the repository instead uses `districtgenerator/data/inputs`, as in the examples above.
 
