@@ -5,7 +5,7 @@ import os
 
 import numpy as np
 
-from districtgenerator.config.settings import LocationConfig
+from districtgenerator.settings.defaults import LocationConfig
 from districtgenerator.environment.site import get_holidays, select_plz_data
 from districtgenerator.utilities.paths import REFERENCE_DIR
 

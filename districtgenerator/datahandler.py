@@ -22,7 +22,7 @@ from districtgenerator.buildings import district as district_buildings
 from districtgenerator.buildings.district import parse_position  # noqa: F401, kept for existing imports
 from districtgenerator.buildings.profiles import demand_generation
 from districtgenerator.buildings.typology import mixed_use, sia2024
-from districtgenerator.config.settings import GlobalConfig, Scenario, load_global_config, resolve_config_file
+from districtgenerator.settings.defaults import GlobalConfig, Scenario, load_global_config, resolve_config_file
 from districtgenerator.economics import price_paths
 from districtgenerator.energy_systems import building_energy_system, central_energy_system, heating_network
 from districtgenerator.environment import site as site_conditions
@@ -88,7 +88,7 @@ class Datahandler:
         env_path : str, optional
             Path to the environment configuration file. Relative paths are searched first in
             '<project_path>/configs' (if given) and then in ``CONFIGS_DIR`` (``data/inputs/configs``).
-            If None, the defaults from settings.py are used.
+            If None, the defaults from defaults.py are used.
         project_path : str, optional
             Own project folder outside the package, e.g. when the districtgenerator is installed with pip.
             It has the same subfolders as ``data/inputs``: ``configs`` and ``scenarios``, plus ``results``.

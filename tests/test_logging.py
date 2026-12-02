@@ -141,7 +141,7 @@ class TestLogging(unittest.TestCase):
 
     def test_log_settings_in_config(self):
         """DG_LOG_LEVEL and DG_LOG_FILE are read from a .env.CONFIG file; empty or None means not set"""
-        from districtgenerator.config.settings import Scenario
+        from districtgenerator.settings.defaults import Scenario
         with tempfile.TemporaryDirectory() as tmp:
             env_file = os.path.join(tmp, ".env.CONFIG.LOGTEST")
             with open(env_file, "w", encoding="utf-8") as f:

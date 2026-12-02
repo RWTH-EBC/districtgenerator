@@ -6,7 +6,7 @@ import cmath
 import numpy as np
 import scipy.optimize as opt
 
-from districtgenerator.config.settings import HeatGridConfig
+from districtgenerator.settings.defaults import HeatGridConfig
 
 # Period of the annual harmonic of the soil temperature model
 HOURS_PER_YEAR = 8760

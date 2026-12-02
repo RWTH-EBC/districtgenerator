@@ -7,7 +7,7 @@ The packages follow the workflow of the districtgenerator. The Datahandler runs 
    :maxdepth: 2
 
    districtgenerator.datahandler
-   districtgenerator.config
+   districtgenerator.settings
    districtgenerator.environment
    districtgenerator.buildings
    districtgenerator.energy_systems

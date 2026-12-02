@@ -17,6 +17,10 @@
 - `districtgenerator/data` separates user inputs from reference data: `data/config` moved to `data/inputs/configs`,
   `data/scenarios` to `data/inputs/scenarios`; `site`, `weather`, `buildings`, `energy_systems` and `report` moved to
   `data/reference`
+- **Breaking:** the code package `districtgenerator.config` is renamed to `districtgenerator.settings` and
+  `settings.py` to `defaults.py`, so it can no longer be confused with the user folder `data/inputs/configs`.
+  Update imports, e.g. `from districtgenerator.settings.defaults import load_global_config`; the template is
+  regenerated with `python -m districtgenerator.settings.generate_env_example`
 - New paths in `utilities.paths`: `INPUTS_DIR`, `CONFIGS_DIR`, `SCENARIOS_DIR`, `REFERENCE_DIR`
 - New `Datahandler(project_path=...)` for an own project folder with `configs`, `scenarios` and `results`, e.g. when
   the package is installed with pip; relative config names are searched in the project first, then in the package

@@ -21,7 +21,7 @@ logger = logging.getLogger(__name__)
 
 #############################
 # NOTE: After changing parameters, defaults or their comments in this file, regenerate the template:
-#   python -m districtgenerator.config.generate_env_example
+#   python -m districtgenerator.settings.generate_env_example
 #############################
 
 ### Helper functions ###
@@ -1496,7 +1496,7 @@ def load_global_config(env_file: Optional[str] = None,
         If env_file is given but the file does not exist.
     """
     env_file_path = resolve_config_file(env_file, config_dirs)
-    logger.info(f"Using config: {env_file_path or 'defaults from settings.py'}")
+    logger.info(f"Using config: {env_file_path or 'defaults from defaults.py'}")
 
     return GlobalConfig(
         location=LocationConfig(_env_file=env_file_path),

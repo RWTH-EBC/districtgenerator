@@ -11,7 +11,7 @@ from districtgenerator import Datahandler, setup_logging
 def example7_decentral_scenario_evaluation():
 
     # Initialize District
-    # Runs with the defaults from config.py. To change parameters, create your own file in districtgenerator/data/inputs/configs
+    # Runs with the defaults from settings/defaults.py. To change parameters, create your own file in districtgenerator/data/inputs/configs
     # (see e6 and .env.CONFIG.EXAMPLE) and load it with Datahandler(env_path=".env.CONFIG.MYPROJECT").
     data = Datahandler(scenario_name = "example_decentral")
 

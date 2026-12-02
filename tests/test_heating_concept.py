@@ -16,7 +16,7 @@ from pathlib import Path
 import numpy as np
 import pyomo.environ as pyo
 
-from districtgenerator.config.settings import load_global_config
+from districtgenerator.settings.defaults import load_global_config
 from districtgenerator.economics import price_paths
 from districtgenerator.optimization.heating_concept import choose_heating_concept
 from test_operation_devices import make_mock_data

@@ -56,7 +56,7 @@ def create_project(project_path):
     if not os.path.isfile(scenario_file):
         shutil.copyfile(os.path.join(SCENARIOS_DIR, "example_decentral.csv"), scenario_file)
 
-    # The configuration file overrides the defaults of config/settings.py. The template lists all parameters,
+    # The configuration file overrides the defaults of settings/defaults.py. The template lists all parameters,
     # uncomment and change the ones you need.
     config_file = os.path.join(configs_path, ".env.CONFIG.MYPROJECT")
     if not os.path.isfile(config_file):
@@ -65,10 +65,10 @@ def create_project(project_path):
 
 def example11_own_project(project_path=None):
 
-    # By default the project folder is created as data/districtgenerator in the current working directory,
-    # i.e. the top level of your project when you run the script from there
+    # By default the project folder is created as data/districtgenerator next to this script (examples/),
+    # independent of the working directory set by the IDE or terminal
     if project_path is None:
-        project_path = os.path.join(os.getcwd(), "data", "districtgenerator")
+        project_path = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "districtgenerator")
     create_project(project_path)
 
     # Initialize District with the project folder.
