@@ -10,7 +10,9 @@ from contextlib import redirect_stdout
 from datetime import datetime
 
 from pyomo.environ import SolverFactory
-from districtgenerator.config.settings import PyomoConfig
+from districtgenerator.settings.defaults import PyomoConfig
+
+logger = logging.getLogger(__name__)
 
 logger = logging.getLogger(__name__)
 

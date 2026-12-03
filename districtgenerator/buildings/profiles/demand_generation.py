@@ -214,6 +214,9 @@ def generate_demands(data, calcUserProfiles=True, saveUserProfiles=True, max_wor
             # Log records of the worker processes are sent to this process and end up in the same handlers.
             # The listener is entered first, so it stops only after the pool has been shut down.
             initializer, initargs = stack.enter_context(worker_logging(mp_ctx))
+            # Log records of the worker processes are sent to this process and end up in the same handlers.
+            # The listener is entered first, so it stops only after the pool has been shut down.
+            initializer, initargs = stack.enter_context(worker_logging(mp_ctx))
             executor = ProcessPoolExecutor(max_workers=max_workers, mp_context=mp_ctx,
                                            initializer=initializer, initargs=initargs)
         elif data.parallelization == "threading":

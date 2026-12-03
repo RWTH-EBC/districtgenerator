@@ -25,8 +25,8 @@ errorfile.txt
 /districtgenerator/data/inputs/scenarios/*
 !/districtgenerator/data/inputs/scenarios/example_*.csv
 !/districtgenerator/data/inputs/scenarios/info.txt
-# project folder created by examples/e11_own_project.py when run from the repository root
-/data/districtgenerator/
+# project folder created by examples/e11_own_project.py
+/examples/data/
 
 # --- temporary data, backup & logs ---
 *.bk

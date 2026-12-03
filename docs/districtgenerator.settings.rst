@@ -1,9 +1,9 @@
 Configuration
 =============
 
-.. automodule:: districtgenerator.config
+.. automodule:: districtgenerator.settings
 
-All modeling assumptions have default values in :mod:`districtgenerator.config.settings`. A configuration file
+All modeling assumptions have default values in :mod:`districtgenerator.settings.defaults`. A configuration file
 overrides them for a scenario:
 
 .. code-block:: python
@@ -20,20 +20,20 @@ Only the parameters that differ from the defaults have to be set in the file.
 The name of a variable in the ``.env`` file is the field name of the configuration classes below, written in capital
 letters:
 
-- Fields of :class:`~districtgenerator.config.settings.DecentralDeviceConfig` start with ``D_``, fields of
-  :class:`~districtgenerator.config.settings.CentralDeviceConfig` with ``C_``, e.g. ``C_PV__FEASIBLE=True``.
+- Fields of :class:`~districtgenerator.settings.defaults.DecentralDeviceConfig` start with ``D_``, fields of
+  :class:`~districtgenerator.settings.defaults.CentralDeviceConfig` with ``C_``, e.g. ``C_PV__FEASIBLE=True``.
 - Parameters of a group are separated by a double underscore and collected in a dictionary,
   e.g. ``SOLVER_OPTIONS__TIME_LIMIT=600`` or ``COLORS__PRIMARY_COLOR=#368427``.
 - Fixed data such as the file format of the TRY weather data, the cooling load zones and the soil properties are
   class constants and cannot be changed in the ``.env`` file.
 
-The configuration classes are combined in :class:`~districtgenerator.config.settings.GlobalConfig`, which
-:func:`~districtgenerator.config.settings.load_global_config` creates from a ``.env`` file.
+The configuration classes are combined in :class:`~districtgenerator.settings.defaults.GlobalConfig`, which
+:func:`~districtgenerator.settings.defaults.load_global_config` creates from a ``.env`` file.
 
-districtgenerator.config.settings
----------------------------------
+districtgenerator.settings.defaults
+-----------------------------------
 
-.. automodule:: districtgenerator.config.settings
+.. automodule:: districtgenerator.settings.defaults
    :members:
    :undoc-members:
    :show-inheritance:
