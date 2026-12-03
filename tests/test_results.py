@@ -65,7 +65,7 @@ def run_example(module_name, function_name, result_path, overrides=None):
 
     environment = {**OVERRIDES, **(overrides or {})}
     try:
-        with patch.object(module, "Datahandler", side_effect=test_datahandler), patch.dict(os.environ, OVERRIDES):
+        with patch.object(module, "Datahandler", side_effect=test_datahandler), patch.dict(os.environ, environment):
             return getattr(module, function_name)()
     finally:
         # Close log files in result_path, otherwise Windows cannot delete the temporary folder

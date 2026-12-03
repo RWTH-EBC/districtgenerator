@@ -16,7 +16,7 @@ import richardsonpy.classes.fast_el_load_wrapper as fast_wrap
 import richardsonpy.classes.stochastic_el_load_wrapper as wrap
 
 from districtgenerator.buildings.profiles import users
-from districtgenerator.config.settings import Scenario
+from districtgenerator.settings.defaults import Scenario
 from test_results import REFERENCE, demand_profiles, run_example
 
 needs_numba = pytest.mark.skipif(not fast_wrap.FAST_AVAILABLE, reason="numba is not installed")

@@ -14,8 +14,6 @@ from districtgenerator.settings.defaults import PyomoConfig
 
 logger = logging.getLogger(__name__)
 
-logger = logging.getLogger(__name__)
-
 # --- Global constants for solver ---
 SUPPORTED_SOLVERS = ['gurobi', 'cbc', 'glpk', 'highs', 'scip']
 OPTION_MAP = {
