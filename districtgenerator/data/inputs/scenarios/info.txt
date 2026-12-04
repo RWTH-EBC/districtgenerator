@@ -4,3 +4,6 @@ To adapt an example, copy it under a new name instead of editing it.
 Please note when setting up a scenario:
 
 1) Minimum construction year has to be 1860.
+2) All columns and their allowed values are described in the README (section "Minimum manual required input data").
+   The file is checked when it is loaded: invalid values stop the run with a message listing every error,
+   implausible values only produce a warning.

@@ -254,7 +254,8 @@ class Datahandler:
         self.design_energy_hub = global_config.scenario.design_energy_hub
 
         # --- 2. Load the scenario file with one row per building ---
-        self.scenario = district_buildings.load_scenario(self.scenario_file_path, self.scenario_name)
+        self.scenario = district_buildings.load_scenario(self.scenario_file_path, self.scenario_name,
+                                                         self.design_building_data)
 
         # --- 3. Load the pipe catalogue of the selected heat grid generation ---
         self.pipe_file_path = os.path.join(REFERENCE_DIR, 'energy_systems')
