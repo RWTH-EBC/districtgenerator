@@ -13,6 +13,7 @@ from teaser.project import Project
 from districtgenerator.buildings import thermal
 from districtgenerator.buildings.profiles.users import Users
 from districtgenerator.buildings.typology import mixed_use, non_residential, residential
+from districtgenerator.file_io import profile_store
 from districtgenerator.buildings.scenario_validation import validate_scenario
 from districtgenerator.settings.defaults import DesignBuildingConfig
 from districtgenerator.utilities.randomness import building_seed, seeded_random_state
