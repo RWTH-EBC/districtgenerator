@@ -7,7 +7,6 @@ demand generation.
 """
 import logging
 import copy
-import random as rd
 
 import numpy as np
 import pandas as pd
@@ -15,7 +14,7 @@ import pandas as pd
 from districtgenerator.buildings.typology.non_residential import NonResidential
 from districtgenerator.buildings.typology.residential import one_floor_area_range
 from districtgenerator.file_io import profile_store
-from districtgenerator.utilities.randomness import building_seed
+from districtgenerator.utilities.randomness import geometry_random
 
 logger = logging.getLogger(__name__)
 
@@ -302,8 +301,7 @@ def split_mixed_buildings(data):
 
     for idx, building in enumerate(data.district):
         if is_mixed_building(building["buildingFeatures"]["building"]):
-            seed = building_seed(data.random_seed, building["buildingFeatures"], "geometry")
-            building_random = rd if seed is None else rd.Random(seed)
+            building_random = geometry_random(data, building["buildingFeatures"])
             # This building needs to be split - we'll handle it separately
             buildings_to_skip.append(idx)
 

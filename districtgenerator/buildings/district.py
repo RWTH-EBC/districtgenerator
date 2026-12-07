@@ -4,7 +4,6 @@ The buildings of a district: scenario file, initialization and creation of build
 import logging
 import datetime
 import os
-import random as rd
 
 import numpy as np
 import pandas as pd
@@ -16,7 +15,7 @@ from districtgenerator.buildings.typology import mixed_use, non_residential, res
 from districtgenerator.file_io import profile_store
 from districtgenerator.buildings.scenario_validation import validate_scenario
 from districtgenerator.settings.defaults import DesignBuildingConfig
-from districtgenerator.utilities.randomness import building_seed, seeded_random_state
+from districtgenerator.utilities.randomness import building_seed, geometry_random, seeded_random_state
 
 logger = logging.getLogger(__name__)
 
@@ -180,8 +179,7 @@ def generate_buildings(data):
     prj.name = data.scenario_name
 
     for building in data.district:
-        seed = building_seed(data.random_seed, building["buildingFeatures"], "geometry")
-        building_random = rd if seed is None else rd.Random(seed)
+        building_random = geometry_random(data, building["buildingFeatures"])
 
         # convert short names into designation needed for TEASER
         building_type = bldgs["buildings_long"][bldgs["buildings_short"].index(building["buildingFeatures"]["building"])]

@@ -273,6 +273,7 @@ class Datahandler:
         self.scenario_name = scenario_name or global_config.scenario.scenario_name or "example_decentral"
         self.parallelization = global_config.scenario.parallelization
         self.random_seed = global_config.scenario.random_seed
+        self.geometry_seed_from_gml_id = global_config.scenario.geometry_seed_from_gml_id
         self.flat_parallelization = global_config.scenario.flat_parallelization
         self.flat_max_workers = global_config.scenario.flat_max_workers
         self.fast_el_profiles = global_config.scenario.fast_el_profiles

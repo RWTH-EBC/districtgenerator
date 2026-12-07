@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- aix-heat-dev (compas): scenario column `f_PV` accepted instead of `f_PV1`/`f_PV2`, roof segment columns
+  (`roofShape`, `cardinalDirection`, `roofInclination`, `surfaceAreaSuitableForSolarPV`) and legacy U-value columns
+  are known; unusable roof segments only warn. New module `buildings/roof_segments.py`
+- aix-heat-dev (compas): new config parameter `GEOMETRY_SEED_FROM_GML_ID` draws the geometry of residential buildings
+  from the `gmlId`, independent of `RANDOM_SEED` (default `False`)
 - Optional scenario columns `number_of_floors`, `height`, `nb_flats` and `nb_occ` (e.g. from 3D city models): given
   values are used for the residential geometry and the users, missing values keep the estimates, invalid or
   inconsistent values are logged and replaced by the estimate (`nb_occ` not matching `nb_flats`: 2 occupants per flat).
