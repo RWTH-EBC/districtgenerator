@@ -6,16 +6,44 @@ import logging
 import multiprocessing as mp
 import time
 import warnings
-from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor, as_completed
+from collections import Counter
+from concurrent.futures import Future, ProcessPoolExecutor, ThreadPoolExecutor, as_completed
 
 from districtgenerator.buildings import thermal
 from districtgenerator.buildings.profiles.users import warm_up_fast_el_profiles
 from districtgenerator.buildings.typology import mixed_use
-from districtgenerator.file_io import profile_store
+from districtgenerator.file_io import profile_reuse, profile_store
 from districtgenerator.utilities.log import progress_bar, progress_level, worker_logging
 from districtgenerator.utilities.randomness import seeded_demand_worker
 
 logger = logging.getLogger(__name__)
+
+#: Values of PARALLELIZATION for the demand generation of the buildings
+PARALLELIZATION_OPTIONS = ("multiprocessing", "threading", "none")
+
+
+class SerialExecutor:
+    """
+    Executor without pool: ``submit`` runs the function at once in the calling thread.
+
+    Same interface as ``ProcessPoolExecutor``/``ThreadPoolExecutor`` (context manager, ``submit`` returning a
+    finished ``Future``), so the demand generation uses the same code for all PARALLELIZATION options. Used when
+    the caller already runs several districts in parallel processes (pools must not be nested) and for debugging.
+    """
+
+    def submit(self, function, *args, **kwargs):
+        future = Future()
+        try:
+            future.set_result(function(*args, **kwargs))
+        except Exception as error:  # re-raised by future.result(), as with a pool
+            future.set_exception(error)
+        return future
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc_info):
+        return False
 
 
 def demand_context(data):
@@ -47,7 +75,7 @@ def demand_context(data):
 
 
 @seeded_demand_worker
-def run_demand_worker(context, building, calcUserProfiles, saveUserProfiles, gen_cars=True):
+def run_demand_worker(context, building, calcUserProfiles, saveUserProfiles, gen_cars=True, allow_hybrid=False):
     """
     Generate or load all demand profiles of one building.
 
@@ -59,12 +87,15 @@ def run_demand_worker(context, building, calcUserProfiles, saveUserProfiles, gen
     ----------
     context : dict
         Picklable subset of Datahandler state (site, calendar, time,
-        decentral_device_data, demands_path, initial_day, design_building_data).
+        decentral_device_data, demands_path, initial_day, design_building_data,
+        user_profiles_path and user_profiles_map of a base run).
     building : dict
         Single building entry from self.district.
     calcUserProfiles : bool
     saveUserProfiles : bool
     gen_cars : bool
+    allow_hybrid : bool, optional
+        compas: load the building instead of calculating it if its files are already in the demands folder.
 
     Returns
     -------
@@ -81,18 +112,32 @@ def run_demand_worker(context, building, calcUserProfiles, saveUserProfiles, gen
     demands_path = context["demands_path"]
     initial_day = context["initial_day"]
 
-    if calcUserProfiles:
-        building["user"].calcProfiles(site=site,
-                                       holidays=calendar["holidays"],
-                                       time_resolution=time_cfg["timeResolution"],
-                                       time_horizon=time_cfg["dataLength"],
-                                       building_devices_data=decentral_device_data,
-                                       building=building,
-                                       path=demands_path,
-                                       initial_day=initial_day,
-                                       gen_cars=gen_cars,
-                                       parallelization=context.get("flat_parallelization", "none"),
-                                       max_workers=context.get("flat_max_workers", 4))
+    # compas: load existing files (hybrid) and take user profiles of a base run
+    if not calcUserProfiles:
+        profile_reuse.check_loaded_files(building, demands_path, context.get("scenario_name"))
+    calculate = calcUserProfiles and not (allow_hybrid and profile_reuse.has_own_files(building, demands_path))
+    source = "calculated" if calculate else "loaded"
+    base_name = None
+    if calculate and context.get("user_profiles_map"):
+        base_name = profile_reuse.base_profile_name(building, context["user_profiles_map"])
+
+    if calculate and base_name is not None and profile_reuse.take_base_user_profiles(
+            building, base_name, context["user_profiles_path"], time_cfg, gen_cars):
+        source = "base"
+
+    if calculate:
+        if source != "base":
+            building["user"].calcProfiles(site=site,
+                                          holidays=calendar["holidays"],
+                                          time_resolution=time_cfg["timeResolution"],
+                                          time_horizon=time_cfg["dataLength"],
+                                          building_devices_data=decentral_device_data,
+                                          building=building,
+                                          path=demands_path,
+                                          initial_day=initial_day,
+                                          gen_cars=gen_cars,
+                                          parallelization=context.get("flat_parallelization", "none"),
+                                          max_workers=context.get("flat_max_workers", 4))
 
         if saveUserProfiles:
             profile_store.save_profiles(name=building["unique_name"],
@@ -133,7 +178,7 @@ def run_demand_worker(context, building, calcUserProfiles, saveUserProfiles, gen
     night_setback = building["buildingFeatures"]["night_setback"]
     is_cooled = building["buildingFeatures"]["cooling"]
 
-    if calcUserProfiles:
+    if calculate:
         building["user"].calcHeatingProfile(site=site,
                                              envelope=building["envelope"],
                                              thermal_model=building["thermal_model"],
@@ -172,10 +217,12 @@ def run_demand_worker(context, building, calcUserProfiles, saveUserProfiles, gen
         "individual_car_profiles": getattr(building["user"], "individual_car_profiles", []),
         "envelope": building["envelope"],
         "night_setback": building["buildingFeatures"]["night_setback"],
+        "user_profiles_source": source,
     }
 
 
-def generate_demands(data, calcUserProfiles=True, saveUserProfiles=True, max_workers=None, gen_cars=True):
+def generate_demands(data, calcUserProfiles=True, saveUserProfiles=True, max_workers=None, gen_cars=True,
+                     allow_hybrid=False, user_profiles_path=None):
     """
     Generate demand profiles for all buildings.
 
@@ -189,8 +236,18 @@ def generate_demands(data, calcUserProfiles=True, saveUserProfiles=True, max_wor
         Maximum number of parallel workers. If None, BUILDING_MAX_WORKERS from the config is used.
     gen_cars : bool, optional
         Whether car profiles should be generated.
-    use_multiprocessing : str
-        ProcessPoolExecutor or ThreadPoolExecutor is used.
+    allow_hybrid : bool, optional
+        compas: with calcUserProfiles, buildings whose files are already in the demands folder (same gmlId) are
+        loaded and only the others calculated. The default is False.
+    user_profiles_path : str, optional
+        compas: demands folder of a base run. With calcUserProfiles, the user profiles of residential buildings
+        are taken from there (matched by gmlId), heating and cooling are calculated with the current envelope.
+        The default is None (calculate all user profiles).
+
+    Notes
+    -----
+    PARALLELIZATION from the config selects a process pool ('multiprocessing'), a thread pool ('threading') or
+    no pool ('none', one building after another in the calling process).
     """
 
     if max_workers is None:
@@ -206,9 +263,15 @@ def generate_demands(data, calcUserProfiles=True, saveUserProfiles=True, max_wor
     # ------------------------------------------------------------------
     # The same worker and context are used in threads and in processes
     context = demand_context(data)
+    context["scenario_name"] = data.scenario_name
+    # compas: base run profiles by gmlId, read once per district (the file names depend on the input order)
+    context["user_profiles_path"] = user_profiles_path
+    context["user_profiles_map"] = profile_reuse.map_profiles(user_profiles_path) if user_profiles_path else {}
+    if user_profiles_path:
+        logger.info(f"Base user profiles: {len(context['user_profiles_map'])} buildings found in {user_profiles_path}")
     action = "Calculating" if calcUserProfiles else "Loading"
-    logger.info(f"{action} demands of {data.buildings_total} buildings with {data.parallelization} "
-                f"({max_workers} workers).")
+    workers = "one after another" if data.parallelization == "none" else f"{max_workers} workers"
+    logger.info(f"{action} demands of {data.buildings_total} buildings with {data.parallelization} ({workers}).")
     start_time = time.perf_counter()
     with contextlib.ExitStack() as stack:
         if data.parallelization == "multiprocessing":
@@ -222,9 +285,11 @@ def generate_demands(data, calcUserProfiles=True, saveUserProfiles=True, max_wor
                                            initializer=initializer, initargs=initargs)
         elif data.parallelization == "threading":
             executor = ThreadPoolExecutor(max_workers=max_workers)
+        elif data.parallelization == "none":
+            executor = SerialExecutor()
         else:
             raise ValueError(f"Unknown parallelization '{data.parallelization}'. "
-                             f"Options: 'multiprocessing', 'threading'")
+                             f"Options: {list(PARALLELIZATION_OPTIONS)}")
 
         # ------------------------------------------------------------------
         # Execute workers
@@ -232,7 +297,8 @@ def generate_demands(data, calcUserProfiles=True, saveUserProfiles=True, max_wor
         ex = stack.enter_context(executor)
         # The bar is updated here in the main thread when a building is finished, for threads and processes alike
         bar = stack.enter_context(progress_bar(total=data.buildings_total, desc="Demands", unit="building"))
-        future_map = {ex.submit(run_demand_worker, context, building, calcUserProfiles, saveUserProfiles, gen_cars):
+        future_map = {ex.submit(run_demand_worker, context, building, calcUserProfiles, saveUserProfiles, gen_cars,
+                                allow_hybrid):
                       building["unique_name"] for building in data.district}
         for fut in as_completed(future_map):
             unique_name = future_map[fut]
@@ -276,5 +342,9 @@ def generate_demands(data, calcUserProfiles=True, saveUserProfiles=True, max_wor
 
     data.save_progress()
     logger.info(f"Demands of {data.buildings_total} buildings generated in {time.perf_counter() - start_time:.0f} s.")
+    if allow_hybrid or user_profiles_path:
+        sources = Counter(result.get("user_profiles_source") for result in results)
+        logger.info(f"User profiles of {data.scenario_name}: {sources['calculated']} calculated, "
+                    f"{sources['base']} taken from the base run, {sources['loaded']} loaded from own files.")
     # Combine demand profiles for mixed-use buildings
     mixed_use.combine_mixed_building_demands(data, saveUserProfiles)

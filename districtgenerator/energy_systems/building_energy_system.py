@@ -2,13 +2,16 @@
 """
 Building energy system: sizing of the decentral devices of each building.
 """
+import logging
 import os
 
 import numpy as np
 
-from districtgenerator.energy_systems import technologies
+from districtgenerator.energy_systems import roof_pv, technologies
 from districtgenerator.file_io import profile_store
 from districtgenerator.environment.solar import SUN
+
+logger = logging.getLogger(__name__)
 
 class BES:
     """
@@ -221,10 +224,12 @@ class BES:
             if k == "BAT":
                 # Factor [Wh / W_PV], [Wh = Wh/W * W/m2 * m2]
                 # design refers to buildable roof area (0.4 * area)
-                BES["BAT"] = buildingFeatures["f_BAT"] \
-                             * self.decentral_device_data["PV"]["P_nominal"] \
-                             * building["envelope"].A["opaque"]["roof"] \
-                             * (buildingFeatures["f_PV1"] + buildingFeatures["f_PV2"])
+                # compas (PV_ROOF_SEGMENTS): module area on the roof segments instead of the TABULA roof share
+                pv_area = roof_pv.roof_pv_area(building)
+                if pv_area is None:
+                    pv_area = building["envelope"].A["opaque"]["roof"] \
+                              * (buildingFeatures["f_PV1"] + buildingFeatures["f_PV2"])
+                BES["BAT"] = buildingFeatures["f_BAT"] * self.decentral_device_data["PV"]["P_nominal"] * pv_area
 
             # electric vehicle (EV)
             if k == "EV":
@@ -238,6 +243,9 @@ class BES:
                 areaPV_temp = building["envelope"].A["opaque"]["roof"] \
                               * (buildingFeatures["f_PV1"] + buildingFeatures["f_PV2"])
                 BES["PV"]["nb_modules"] = int(areaPV_temp / self.decentral_device_data["PV"]["area_real"])  # [-]
+                if roof_pv.roof_pv_modules(building) is not None:
+                    # compas (PV_ROOF_SEGMENTS): whole modules on each roof segment
+                    BES["PV"]["nb_modules"] = roof_pv.roof_pv_modules(building)
                 BES["PV"]["area"] = BES["PV"]["nb_modules"] * self.decentral_device_data["PV"]["area_real"]  # [m²]
                 BES["PV"]["P_ref"] = BES["PV"]["area"] * self.decentral_device_data["PV"]["P_nominal"]  # [W]
 
@@ -275,6 +283,7 @@ def design_decentral_devices(data, saveGenerationProfiles=True):
 
     # Solar irradiance on the tilted roof surfaces is needed for the PV and STC yield
     sun = SUN  # shared instance, Sun has no state
+    roof_pv_buildings = 0
     for building, choices in zip(data.district, candidates):
 
         # %% create building energy system object
@@ -282,6 +291,10 @@ def design_decentral_devices(data, saveGenerationProfiles=True):
         building["bes_obj"] = BES(physics=data.physics,
                       decentral_device_data=data.decentral_device_data,
                       design_building_data=data.design_building_data)
+        # compas (PV_ROOF_SEGMENTS): PV segments are stored in the building before sizing, so that designECS
+        # (also when called again for the heating concept choice) sizes PV and battery on them
+        if roof_pv.prepare_roof_pv(building, data.decentral_device_data, getattr(data, "pv_roof_segments", False)):
+            roof_pv_buildings += 1
         requested_heater = building["buildingFeatures"]["heater"]
         try:
             if choices:
@@ -291,20 +304,24 @@ def design_decentral_devices(data, saveGenerationProfiles=True):
             building["buildingFeatures"]["heater"] = requested_heater
 
         # calculate PV and STC generation
-        #building["generationPV"], building["generationSTC"] = \
-        building["user"].generationPV, building["user"].generationSTC = \
-            technologies.calc_pv_and_stc_profile(sun=sun,
-                                                 time=data.time,
-                                    site=data.site,
-                                    devices=data.decentral_device_data,
-                                    area_roof=building["envelope"].A["opaque"]["roof"],
-                                    # In Germany, this is a roof pitch between 30 and 35 degrees
-                                    beta=[35],
-                                    # surface azimuth angles (Orientation to the south: 0°)
-                                    gamma=[building["buildingFeatures"]["gamma_PV"]],
-                                    usageFactorPV1=building["buildingFeatures"]["f_PV1"],
-                                    usageFactorPV2=building["buildingFeatures"]["f_PV2"],
-                                    usageFactorSTC=building["buildingFeatures"]["f_STC"])
+        if roof_pv.ROOF_PV_KEY in building:
+            building["user"].generationPV, building["user"].generationSTC = \
+                roof_pv.calc_roof_pv_and_stc_profile(sun, data.time, data.site, data.decentral_device_data,
+                                                     building)
+        else:
+            building["user"].generationPV, building["user"].generationSTC = \
+                technologies.calc_pv_and_stc_profile(sun=sun,
+                                                     time=data.time,
+                                                     site=data.site,
+                                                     devices=data.decentral_device_data,
+                                                     area_roof=building["envelope"].A["opaque"]["roof"],
+                                                     # In Germany, this is a roof pitch between 30 and 35 degrees
+                                                     beta=[35],
+                                                     # surface azimuth angles (Orientation to the south: 0°)
+                                                     gamma=[building["buildingFeatures"]["gamma_PV"]],
+                                                     usageFactorPV1=building["buildingFeatures"]["f_PV1"],
+                                                     usageFactorPV2=building["buildingFeatures"]["f_PV2"],
+                                                     usageFactorSTC=building["buildingFeatures"]["f_STC"])
 
         # optionally save generation profiles
         if saveGenerationProfiles == True:
@@ -313,6 +330,10 @@ def design_decentral_devices(data, saveGenerationProfiles=True):
                 profile_store.save_generation_profile(values, generation_path, building["unique_name"], kind,
                                                       profile_names=getattr(data, "profile_names", "scenario"),
                                                       compress=getattr(data, "compress_profiles", False))
+
+    if getattr(data, "pv_roof_segments", False):
+        logger.info(f"PV on roof segments for {roof_pv_buildings} of {len(data.district)} buildings, "
+                    f"standard PV calculation for the others.")
 
     if any(candidates):
         from districtgenerator.optimization.heating_concept import choose_heating_concept

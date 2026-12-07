@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+- aix-heat-dev (compas): new config parameter `PV_ROOF_SEGMENTS` places PV on the roof segments of the scenario
+  (net areas, whole modules per segment, own tilt and azimuth); the column `f_PV` is used as `f_PV1` with
+  `f_PV2 = 0`. New module `energy_systems/roof_pv.py`
+- aix-heat-dev (compas): `generateDistrictComplete`/`generateDemands` accept `allow_hybrid` (load buildings whose
+  files are already saved, calculate the others) and `user_profiles_path` (take the user profiles of residential
+  buildings from a base run, matched by `gmlId`). New module `file_io/profile_reuse.py`
+- aix-heat-dev (compas): scenario column `f_PV` accepted instead of `f_PV1`/`f_PV2`, roof segment columns
+  (`roofShape`, `cardinalDirection`, `roofInclination`, `surfaceAreaSuitableForSolarPV`) and legacy U-value columns
+  are known; unusable roof segments only warn. New module `buildings/roof_segments.py`
+- aix-heat-dev (compas): new config parameter `GEOMETRY_SEED_FROM_GML_ID` draws the geometry of residential buildings
+  from the `gmlId`, independent of `RANDOM_SEED` (default `False`)
+- Optional scenario columns `number_of_floors`, `height`, `nb_flats` and `nb_occ` (e.g. from 3D city models): given
+  values are used for the residential geometry and the users, missing values keep the estimates, invalid or
+  inconsistent values are logged and replaced by the estimate (`nb_occ` not matching `nb_flats`: 2 occupants per flat).
+  New module `buildings/building_data.py`, new parameters `Users(nb_flats=..., nb_occ=...)`
 - New config parameters for the profile files: `PROFILE_NAMES=short` names buildings and their files `<id>_<type>`
   (e.g. `0_SFH_timeseries.csv`, generation profiles `0_SFH_generationPV.csv`) instead of
   `<scenario>_<id>_<type>` and `decentralPV_<name>.csv`; `COMPRESS_PROFILES=True` writes demand time series and
@@ -12,6 +27,9 @@
 - A `gmlId` column of the scenario file is allowed and copied into `<name>_static.csv`
 - New config parameter `DHW_DESIGN=envelope`: DHW design load from the specific DHW power per building type
   (`dhwpower`) instead of the minutely DHW profile (default `minutely`)
+- New value `PARALLELIZATION=none`: the demands of the buildings are calculated one after another in the calling
+  process, without process or thread pool (e.g. if the application already runs several districts in parallel
+  processes, which must not be nested, or for debugging)
 - Logging: all messages of the package use the `logging` module instead of `print()`; the package only adds a
   `NullHandler` and prints nothing unless logging is set up
 - New `districtgenerator.setup_logging(level, log_file)` for colored console output and a log file (by default

@@ -4,19 +4,18 @@ The buildings of a district: scenario file, initialization and creation of build
 import logging
 import datetime
 import os
-import random as rd
 
 import numpy as np
 import pandas as pd
 from teaser.project import Project
 
-from districtgenerator.buildings import thermal
-from districtgenerator.buildings.profiles.users import Users
+from districtgenerator.buildings import building_data, thermal
+from districtgenerator.buildings.profiles.users import RES_BUILDINGS, Users
 from districtgenerator.buildings.typology import mixed_use, non_residential, residential
 from districtgenerator.file_io import profile_store
-from districtgenerator.buildings.scenario_validation import validate_scenario
+from districtgenerator.buildings.scenario_validation import COMPAS_PV_COLUMN, PV_SIDE_COLUMNS, validate_scenario
 from districtgenerator.settings.defaults import DesignBuildingConfig
-from districtgenerator.utilities.randomness import building_seed, seeded_random_state
+from districtgenerator.utilities.randomness import building_seed, geometry_random, seeded_random_state
 
 logger = logging.getLogger(__name__)
 
@@ -103,6 +102,13 @@ def load_scenario(scenario_file_path, scenario_name, design_building_data=None):
                       construction_types=design_building_data["construction_type_short"],
                       scenario_name=f"{scenario_name}.csv")
 
+    # compas (aix-heat-dev): f_PV is the PV share of the TABULA roof on side gamma_PV, as in the former compas
+    # branch. As f_PV1/f_PV2 all sizing and reporting code works unchanged; with PV_ROOF_SEGMENTS the roof
+    # segments are used instead where available (energy_systems/roof_pv.py).
+    if COMPAS_PV_COLUMN in scenario.columns and not all(column in scenario.columns for column in PV_SIDE_COLUMNS):
+        scenario["f_PV1"] = scenario[COMPAS_PV_COLUMN].astype(float)
+        scenario["f_PV2"] = 0.0
+
     return scenario
 
 
@@ -180,8 +186,7 @@ def generate_buildings(data):
     prj.name = data.scenario_name
 
     for building in data.district:
-        seed = building_seed(data.random_seed, building["buildingFeatures"], "geometry")
-        building_random = rd if seed is None else rd.Random(seed)
+        building_random = geometry_random(data, building["buildingFeatures"])
 
         # convert short names into designation needed for TEASER
         building_type = bldgs["buildings_long"][bldgs["buildings_short"].index(building["buildingFeatures"]["building"])]
@@ -230,6 +235,11 @@ def generate_buildings(data):
 
         # %% create user object
         # containing number occupants, electricity demand,...
+        # Flats and occupants of residential buildings may be given in the scenario (optional columns)
+        if building["buildingFeatures"]["building"] in RES_BUILDINGS:
+            nb_flats, nb_occ = building_data.flats_and_occupants(building["buildingFeatures"])
+        else:
+            nb_flats, nb_occ = None, None
         user_seed = building_seed(data.random_seed, building["buildingFeatures"], "users")
         with seeded_random_state(user_seed):
             building["user"] = Users(building=building["buildingFeatures"]["building"],
@@ -237,7 +247,8 @@ def generate_buildings(data):
                                      year_of_construction=building["buildingFeatures"]["year"],
                                      retrofit=building["buildingFeatures"]["retrofit"],
                                      SIA2024=data.SIA2024, random_seed=user_seed,
-                                     fast_el_profiles=data.fast_el_profiles)
+                                     fast_el_profiles=data.fast_el_profiles,
+                                     nb_flats=nb_flats, nb_occ=nb_occ)
 
         night_setback = building["buildingFeatures"]["night_setback"]
         # %% calculate design heat loads

@@ -11,14 +11,26 @@ from numbers import Real
 
 import pandas as pd
 
+from districtgenerator.buildings.building_data import OPTIONAL_BUILDING_DATA_COLUMNS
+from districtgenerator.buildings.roof_segments import ROOF_COLUMNS, roof_segments
 from districtgenerator.energy_systems.technologies import HEATING_CONCEPTS, get_heating_candidates
 
 logger = logging.getLogger(__name__)
 
 REQUIRED_COLUMNS = ("id", "building", "year", "retrofit", "construction_type", "night_setback", "area", "heater",
                     "cooling", "EV", "f_TES", "f_BAT", "f_PV1", "f_PV2", "f_STC", "gamma_PV", "ev_charging")
-# gmlId identifies the building in other data sources and is copied into the static profile file
-OPTIONAL_COLUMNS = ("dhw_heater", "cooler", "position", "mean_drawoff_dhw", "fixed_floors", "gmlId")
+# compas (aix-heat-dev): a scenario with the column f_PV needs no f_PV1/f_PV2. f_PV is the PV share for the
+# standard PV calculation; with roof segments (ROOF_COLUMNS) PV is placed on their net areas.
+PV_SIDE_COLUMNS = ("f_PV1", "f_PV2")
+COMPAS_PV_COLUMN = "f_PV"
+# compas (aix-heat-dev): measured U-values per building, kept as legacy input (currently not used)
+U_VALUE_COLUMNS = ("thermalTransmittanceFacade", "thermalTransmittanceWindow", "thermalTransmittanceRoof",
+                   "thermalTransmittanceFloor")
+# gmlId identifies the building in other data sources and is copied into the static profile file.
+# Building data columns (floors, height, flats, occupants) are checked when the buildings are created:
+# invalid values are logged and replaced by estimates, see buildings/building_data.py
+OPTIONAL_COLUMNS = ("dhw_heater", "cooler", "position", "mean_drawoff_dhw", "fixed_floors", "gmlId") \
+    + OPTIONAL_BUILDING_DATA_COLUMNS + (COMPAS_PV_COLUMN,) + ROOF_COLUMNS + U_VALUE_COLUMNS
 
 RESIDENTIAL_TYPES = ("SFH", "TH", "MFH", "AB")
 # Single heater values besides HEATING_CONCEPTS: district heating (DH) and local heat network (heat_grid)
@@ -39,6 +51,7 @@ HARD_RANGES = {
     "f_BAT": (0, None),
     "f_PV1": (0, 1),
     "f_PV2": (0, 1),
+    "f_PV": (0, 1),
     "f_STC": (0, 1),
 }
 # Plausible ranges (warning only)
@@ -138,10 +151,16 @@ def validate_scenario(scenario, building_types, retrofit_levels, construction_ty
     """
     errors = []
     implausible = []
+    unusable_roofs = []
 
-    missing_columns = [column for column in REQUIRED_COLUMNS if column not in scenario.columns]
+    required = REQUIRED_COLUMNS
+    if COMPAS_PV_COLUMN in scenario.columns:
+        required = tuple(column for column in REQUIRED_COLUMNS if column not in PV_SIDE_COLUMNS) \
+            + (COMPAS_PV_COLUMN,)
+
+    missing_columns = [column for column in required if column not in scenario.columns]
     if missing_columns:
-        errors.append(f"Missing columns {missing_columns}; required columns are {list(REQUIRED_COLUMNS)}")
+        errors.append(f"Missing columns {missing_columns}; required columns are {list(required)}")
     unknown_columns = [column for column in scenario.columns
                        if column not in REQUIRED_COLUMNS + OPTIONAL_COLUMNS]
     if unknown_columns:
@@ -173,7 +192,7 @@ def validate_scenario(scenario, building_types, retrofit_levels, construction_ty
                 return None
             value = features[column]
             if _is_missing(value):
-                if column in REQUIRED_COLUMNS:
+                if column in required:
                     error(column, "", "a value (cell must not be empty)")
                 return None
             return value
@@ -221,6 +240,17 @@ def validate_scenario(scenario, building_types, retrofit_levels, construction_ty
         if f_pv1 is not None and f_pv2 is not None and 0 <= f_pv1 <= 1 and 0 <= f_pv2 <= 1 and f_pv1 + f_pv2 > 1:
             error("f_PV1 + f_PV2", round(f_pv1 + f_pv2, 6), "f_PV1 + f_PV2 <= 1")
 
+        # compas: f_PV and f_STC share the roof; more than the whole roof is only a warning (as before)
+        f_pv, f_stc = _as_number(features.get(COMPAS_PV_COLUMN)), _as_number(features.get("f_STC"))
+        if f_pv is not None and f_stc is not None and 0 <= f_pv <= 1 and 0 <= f_stc <= 1 and f_pv + f_stc > 1:
+            implausible.append(f"Building {building_id}: f_PV + f_STC = {round(f_pv + f_stc, 6)} > 1, the PV and "
+                               f"solar thermal areas together exceed the roof area")
+
+        # compas: roof segments that cannot be used fall back to the standard PV calculation
+        _, problem = roof_segments(features)
+        if problem:
+            unusable_roofs.append(f"{building_id} ({problem})")
+
         heater = check("heater")
         if heater is not None:
             allowed = _check_heater(heater)
@@ -238,6 +268,10 @@ def validate_scenario(scenario, building_types, retrofit_levels, construction_ty
         value = check("ev_charging")
         if value is not None and value not in EV_CHARGING_MODES:
             error("ev_charging", value, list(EV_CHARGING_MODES))
+
+    if unusable_roofs:
+        implausible.append(f"Roof segments of {len(unusable_roofs)} building(s) cannot be used, the standard PV "
+                           f"calculation applies: {'; '.join(unusable_roofs)}")
 
     for message in implausible:
         warnings.warn(f"Scenario '{scenario_name}': {message}", UserWarning, stacklevel=2)

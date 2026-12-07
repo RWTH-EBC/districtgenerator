@@ -190,7 +190,7 @@ class Users:
             self.nb_main_rooms = int(value)
 
     def __init__(self, building, area, year_of_construction, retrofit, SIA2024=None, random_seed=None,
-                 fast_el_profiles=False):
+                 fast_el_profiles=False, nb_flats=None, nb_occ=None):
         """
         Constructor of Users class.
 
@@ -199,6 +199,13 @@ class Users:
         fast_el_profiles : bool, optional
             Use the numba-compiled FastElectricityProfile of richardsonpy for the household
             electricity profiles (statistically equivalent, not bit-identical). The default is False.
+        nb_flats : int, optional
+            Number of flats of a residential building, e.g. from the scenario file (see
+            ``building_data.flats_and_occupants``). If None, it is estimated from the floor area.
+            Ignored for non-residential buildings.
+        nb_occ : list of int, optional
+            Occupants per flat (one entry per flat, 1 to 5). Only used together with ``nb_flats``;
+            if None, the occupants are drawn per flat.
 
         Returns
         -------
@@ -244,8 +251,18 @@ class Users:
             self.building_zones = self.SIA2024[self.building]
             self.nwg_config = GenericNonResidential(self.building) # Load configuration for non-residential building.
 
-        self.generate_number_flats_and_rooms(area)
-        self.generate_number_occupants(area)
+        if self.is_residential and nb_flats is not None:
+            # Flats (and occupants) given, e.g. by the scenario file
+            self.nb_flats = int(nb_flats)
+            if nb_occ is not None:
+                if len(nb_occ) != self.nb_flats:
+                    raise ValueError(f"nb_occ has {len(nb_occ)} entries for {self.nb_flats} flats.")
+                self.nb_occ = [int(occ) for occ in nb_occ]
+            else:
+                self.generate_number_occupants(area)
+        else:
+            self.generate_number_flats_and_rooms(area)
+            self.generate_number_occupants(area)
 
         if self.is_residential:
             self.generate_annual_el_consumption_residential()

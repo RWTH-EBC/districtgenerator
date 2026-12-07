@@ -650,7 +650,10 @@ class Scenario(BaseSettings):
     Scenario class to manage the scenario for the district generator and type of parallelization.
     """
     scenario_name: str = 'base_scenario' # default value for scenario name
-    parallelization: str = 'multiprocessing' # default value for parallelization type, options: 'multiprocessing', 'threading'
+    # Parallelization of the demand generation of the buildings: 'multiprocessing', 'threading' or 'none'
+    # ('none': one building after another in the calling process, e.g. if the application already runs several
+    # districts in parallel processes, or for debugging).
+    parallelization: str = 'multiprocessing'
     building_max_workers: Annotated[int, Field(ge=1)] = 4  # Max. number of parallel workers for the demand generation of the buildings.
     random_seed: Annotated[Optional[int], Field(ge=0)] = None  # Set an integer (e.g. 42) for repeatable profiles; empty or None leaves randomness enabled.
     design_energy_hub: bool = False # Request energy-hub design without a thermal network.
@@ -670,6 +673,15 @@ class Scenario(BaseSettings):
     # Write the minutely DHW profile (<name>_timeseries_minutely.csv). Loading works without it, but the DHW design
     # with DHW_DESIGN=minutely needs it; use DHW_DESIGN=envelope if the profile is not saved.
     save_minutely_profiles: bool = True
+    # Draw the geometry of residential buildings (floor area per storey) from the gmlId column of the scenario,
+    # independent of RANDOM_SEED, so a building keeps its geometry across runs and district variants. Buildings
+    # without gmlId use RANDOM_SEED as usual.
+    geometry_seed_from_gml_id: bool = False
+    # PV on the roof segments of the scenario (columns surfaceAreaSuitableForSolarPV, roofInclination,
+    # cardinalDirection): the net areas are covered with whole modules, each segment with its own tilt and azimuth.
+    # Buildings without usable segments, and all buildings with False, use the standard PV calculation
+    # (f_PV1/f_PV2 or f_PV of the TABULA roof).
+    pv_roof_segments: bool = False
     # Logging: if DG_LOG_LEVEL or DG_LOG_FILE is set, the Datahandler calls districtgenerator.setup_logging().
     # Leave both empty (None) to keep the logging setup of your application.
     dg_log_level: Optional[str] = None # Minimum level of the messages: DEBUG, INFO, WARNING or ERROR. INFO if only DG_LOG_FILE is set.

@@ -13,6 +13,7 @@ districtgenerator.egg-info/
 # --- IDEs ---
 .idea/
 .vscode/
+CLAUDE.md
 
 # --- Project-specific data & results ---
 districtgenerator/results/

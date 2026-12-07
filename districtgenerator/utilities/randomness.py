@@ -4,6 +4,7 @@ from contextlib import contextmanager
 from functools import wraps
 import hashlib
 import json
+import math
 import random
 import threading
 
@@ -21,6 +22,44 @@ def building_seed(seed, features, phase):
                 features.get("mixed_role", ""), phase]
     digest = hashlib.sha256(json.dumps(identity).encode("utf-8")).digest()
     return int.from_bytes(digest[:4], "little")
+
+
+def gml_id_seed(features):
+    """
+    Seed derived from the gmlId of a building only (independent of RANDOM_SEED).
+
+    Same derivation as the former compas branch, so a building gets the same geometry in every run and in every
+    variant of a district, even if its row id changes. Returns None if the building has no gmlId.
+    """
+    gml_id = features.get("gmlId")
+    if gml_id is None or (isinstance(gml_id, float) and math.isnan(gml_id)) or str(gml_id).strip() == "":
+        return None
+    return int.from_bytes(hashlib.sha256(str(gml_id).encode("utf-8")).digest()[:8], "little")
+
+
+def geometry_random(data, features):
+    """
+    Random source for the geometry of a building (floor area per storey).
+
+    With GEOMETRY_SEED_FROM_GML_ID and a gmlId in the scenario, the geometry is drawn from the gmlId. Otherwise
+    the stream of ``building_seed`` with RANDOM_SEED is used, or the global random module without a seed.
+
+    Parameters
+    ----------
+    data : Datahandler
+        Provides ``random_seed`` and ``geometry_seed_from_gml_id``.
+    features : dict or pandas.Series
+        Features of the building.
+
+    Returns
+    -------
+    random.Random or module
+        Random source with ``randint``.
+    """
+    seed = gml_id_seed(features) if getattr(data, "geometry_seed_from_gml_id", False) else None
+    if seed is None:
+        seed = building_seed(data.random_seed, features, "geometry")
+    return random if seed is None else random.Random(seed)
 
 
 def derive_seed(seed, *labels):
