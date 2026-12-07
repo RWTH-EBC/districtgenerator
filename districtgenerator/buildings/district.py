@@ -135,8 +135,8 @@ def initialize_buildings(data):
         building["buildingFeatures"]["original_bldg_id"] = bldg_id # Used for tracking the building throughout the mixed building splitting and combining process
 
 
-        # Unique name = "<id>_<building type>"
-        name = f"{data.scenario_name}_{bldg_id}_{row['building']}"
+        # Unique name = "<scenario>_<id>_<building type>" or "<id>_<building type>", see PROFILE_NAMES
+        name = profile_store.building_name(data.scenario_name, bldg_id, row['building'], data.profile_names)
         if name in name_pool:
             logger.warning(f"Building id {bldg_id} ({row['building']}) appears more than once in the scenario: "
                            f"only the first row is used.")
