@@ -13,7 +13,7 @@ from districtgenerator.buildings import building_data, thermal
 from districtgenerator.buildings.profiles.users import RES_BUILDINGS, Users
 from districtgenerator.buildings.typology import mixed_use, non_residential, residential
 from districtgenerator.file_io import profile_store
-from districtgenerator.buildings.scenario_validation import validate_scenario
+from districtgenerator.buildings.scenario_validation import COMPAS_PV_COLUMN, PV_SIDE_COLUMNS, validate_scenario
 from districtgenerator.settings.defaults import DesignBuildingConfig
 from districtgenerator.utilities.randomness import building_seed, geometry_random, seeded_random_state
 
@@ -101,6 +101,13 @@ def load_scenario(scenario_file_path, scenario_name, design_building_data=None):
                       retrofit_levels=design_building_data["retrofit_short"],
                       construction_types=design_building_data["construction_type_short"],
                       scenario_name=f"{scenario_name}.csv")
+
+    # compas (aix-heat-dev): f_PV is the PV share of the TABULA roof on side gamma_PV, as in the former compas
+    # branch. As f_PV1/f_PV2 all sizing and reporting code works unchanged; with PV_ROOF_SEGMENTS the roof
+    # segments are used instead where available (energy_systems/roof_pv.py).
+    if COMPAS_PV_COLUMN in scenario.columns and not all(column in scenario.columns for column in PV_SIDE_COLUMNS):
+        scenario["f_PV1"] = scenario[COMPAS_PV_COLUMN].astype(float)
+        scenario["f_PV2"] = 0.0
 
     return scenario
 

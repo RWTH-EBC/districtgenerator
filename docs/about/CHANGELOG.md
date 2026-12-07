@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- aix-heat-dev (compas): new config parameter `PV_ROOF_SEGMENTS` places PV on the roof segments of the scenario
+  (net areas, whole modules per segment, own tilt and azimuth); the column `f_PV` is used as `f_PV1` with
+  `f_PV2 = 0`. New module `energy_systems/roof_pv.py`
 - aix-heat-dev (compas): `generateDistrictComplete`/`generateDemands` accept `allow_hybrid` (load buildings whose
   files are already saved, calculate the others) and `user_profiles_path` (take the user profiles of residential
   buildings from a base run, matched by `gmlId`). New module `file_io/profile_reuse.py`

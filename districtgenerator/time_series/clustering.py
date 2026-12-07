@@ -9,6 +9,7 @@ during the design of the central devices instead, so that design and operation u
 import logging
 import numpy as np
 import districtgenerator.time_series.medoid as cm
+from districtgenerator.energy_systems import roof_pv
 import sys
 
 logger = logging.getLogger(__name__)
@@ -138,9 +139,11 @@ def clustering_processing(time, site, district, heat_grid_data, centralDevices, 
                 centralDevices["capacities"]["STC"]["cap"] > 0):
             solar_weight += len(district)
     for building in district:
+        # compas (PV_ROOF_SEGMENTS): PV on roof segments counts as well
         if (building["buildingFeatures"]["f_PV1"] > 0 or
                 building["buildingFeatures"]["f_PV2"] > 0 or
-                building["buildingFeatures"]["f_STC"] > 0):
+                building["buildingFeatures"]["f_STC"] > 0 or
+                (roof_pv.roof_pv_area(building) or 0) > 0):
             solar_weight += 1
     add(site["SunTotal"], solar_weight, None)
 
