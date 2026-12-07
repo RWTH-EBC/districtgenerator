@@ -7,7 +7,7 @@ import multiprocessing as mp
 import time
 import warnings
 from collections import Counter
-from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor, as_completed
+from concurrent.futures import Future, ProcessPoolExecutor, ThreadPoolExecutor, as_completed
 
 from districtgenerator.buildings import thermal
 from districtgenerator.buildings.profiles.users import warm_up_fast_el_profiles
@@ -17,6 +17,33 @@ from districtgenerator.utilities.log import progress_bar, progress_level, worker
 from districtgenerator.utilities.randomness import seeded_demand_worker
 
 logger = logging.getLogger(__name__)
+
+#: Values of PARALLELIZATION for the demand generation of the buildings
+PARALLELIZATION_OPTIONS = ("multiprocessing", "threading", "none")
+
+
+class SerialExecutor:
+    """
+    Executor without pool: ``submit`` runs the function at once in the calling thread.
+
+    Same interface as ``ProcessPoolExecutor``/``ThreadPoolExecutor`` (context manager, ``submit`` returning a
+    finished ``Future``), so the demand generation uses the same code for all PARALLELIZATION options. Used when
+    the caller already runs several districts in parallel processes (pools must not be nested) and for debugging.
+    """
+
+    def submit(self, function, *args, **kwargs):
+        future = Future()
+        try:
+            future.set_result(function(*args, **kwargs))
+        except Exception as error:  # re-raised by future.result(), as with a pool
+            future.set_exception(error)
+        return future
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc_info):
+        return False
 
 
 def demand_context(data):
@@ -216,6 +243,11 @@ def generate_demands(data, calcUserProfiles=True, saveUserProfiles=True, max_wor
         compas: demands folder of a base run. With calcUserProfiles, the user profiles of residential buildings
         are taken from there (matched by gmlId), heating and cooling are calculated with the current envelope.
         The default is None (calculate all user profiles).
+
+    Notes
+    -----
+    PARALLELIZATION from the config selects a process pool ('multiprocessing'), a thread pool ('threading') or
+    no pool ('none', one building after another in the calling process).
     """
 
     if max_workers is None:
@@ -238,8 +270,8 @@ def generate_demands(data, calcUserProfiles=True, saveUserProfiles=True, max_wor
     if user_profiles_path:
         logger.info(f"Base user profiles: {len(context['user_profiles_map'])} buildings found in {user_profiles_path}")
     action = "Calculating" if calcUserProfiles else "Loading"
-    logger.info(f"{action} demands of {data.buildings_total} buildings with {data.parallelization} "
-                f"({max_workers} workers).")
+    workers = "one after another" if data.parallelization == "none" else f"{max_workers} workers"
+    logger.info(f"{action} demands of {data.buildings_total} buildings with {data.parallelization} ({workers}).")
     start_time = time.perf_counter()
     with contextlib.ExitStack() as stack:
         if data.parallelization == "multiprocessing":
@@ -253,9 +285,11 @@ def generate_demands(data, calcUserProfiles=True, saveUserProfiles=True, max_wor
                                            initializer=initializer, initargs=initargs)
         elif data.parallelization == "threading":
             executor = ThreadPoolExecutor(max_workers=max_workers)
+        elif data.parallelization == "none":
+            executor = SerialExecutor()
         else:
             raise ValueError(f"Unknown parallelization '{data.parallelization}'. "
-                             f"Options: 'multiprocessing', 'threading'")
+                             f"Options: {list(PARALLELIZATION_OPTIONS)}")
 
         # ------------------------------------------------------------------
         # Execute workers

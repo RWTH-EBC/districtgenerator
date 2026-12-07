@@ -650,7 +650,10 @@ class Scenario(BaseSettings):
     Scenario class to manage the scenario for the district generator and type of parallelization.
     """
     scenario_name: str = 'base_scenario' # default value for scenario name
-    parallelization: str = 'multiprocessing' # default value for parallelization type, options: 'multiprocessing', 'threading'
+    # Parallelization of the demand generation of the buildings: 'multiprocessing', 'threading' or 'none'
+    # ('none': one building after another in the calling process, e.g. if the application already runs several
+    # districts in parallel processes, or for debugging).
+    parallelization: str = 'multiprocessing'
     building_max_workers: Annotated[int, Field(ge=1)] = 4  # Max. number of parallel workers for the demand generation of the buildings.
     random_seed: Annotated[Optional[int], Field(ge=0)] = None  # Set an integer (e.g. 42) for repeatable profiles; empty or None leaves randomness enabled.
     design_energy_hub: bool = False # Request energy-hub design without a thermal network.
