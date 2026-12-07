@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- aix-heat-dev (compas): `generateDistrictComplete`/`generateDemands` accept `allow_hybrid` (load buildings whose
+  files are already saved, calculate the others) and `user_profiles_path` (take the user profiles of residential
+  buildings from a base run, matched by `gmlId`). New module `file_io/profile_reuse.py`
 - aix-heat-dev (compas): scenario column `f_PV` accepted instead of `f_PV1`/`f_PV2`, roof segment columns
   (`roofShape`, `cardinalDirection`, `roofInclination`, `surfaceAreaSuitableForSolarPV`) and legacy U-value columns
   are known; unusable roof segments only warn. New module `buildings/roof_segments.py`

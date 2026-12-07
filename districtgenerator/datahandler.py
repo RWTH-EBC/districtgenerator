@@ -363,7 +363,8 @@ class Datahandler:
         logger.info(f"Generating envelopes and users of {len(self.district)} buildings.")
         district_buildings.generate_buildings(self)
 
-    def generateDemands(self, calcUserProfiles=True, saveUserProfiles=True, max_workers=None, gen_cars=True):
+    def generateDemands(self, calcUserProfiles=True, saveUserProfiles=True, max_workers=None, gen_cars=True,
+                        allow_hybrid=False, user_profiles_path=None):
         """
         Generate demand profiles for all buildings.
 
@@ -377,13 +378,17 @@ class Datahandler:
             If None, BUILDING_MAX_WORKERS from the config is used.
         gen_cars : bool, optional
             Whether car profiles should be generated.
-        use_multiprocessing : str
-            ProcessPoolExecutor or ThreadPoolExecutor is used.
+        allow_hybrid : bool, optional
+            compas: load buildings whose files are already in the demands folder, calculate the others.
+        user_profiles_path : str, optional
+            compas: demands folder of a base run whose user profiles are reused for residential buildings.
         """
         demand_generation.generate_demands(self, calcUserProfiles=calcUserProfiles, saveUserProfiles=saveUserProfiles,
-                                           max_workers=max_workers, gen_cars=gen_cars)
+                                           max_workers=max_workers, gen_cars=gen_cars, allow_hybrid=allow_hybrid,
+                                           user_profiles_path=user_profiles_path)
 
-    def generateDistrictComplete(self, calcUserProfiles=True, saveUserProfiles=True, gen_cars=True, designEnergyhub=None):
+    def generateDistrictComplete(self, calcUserProfiles=True, saveUserProfiles=True, gen_cars=True, designEnergyhub=None,
+                                 allow_hybrid=False, user_profiles_path=None):
         """
         All in one solution for district and demand generation.
         Within a clustered time series, data points are aggregated across different time periods
@@ -406,7 +411,14 @@ class Datahandler:
             DESIGN_ENERGY_HUB from the configuration (default False).
             An explicit True or False overrides the configuration; a heat-grid
             connection always triggers energy-hub design.
-        
+        allow_hybrid: bool, optional
+            compas: with calcUserProfiles, load buildings whose files are already in the demands folder (same
+            gmlId) and calculate only the others. The default is False.
+        user_profiles_path: str, optional
+            compas: demands folder of a base run (e.g. another retrofit variant of the district). With
+            calcUserProfiles, the user profiles of residential buildings are taken from there, matched by gmlId;
+            heating and cooling are calculated with the current envelope. The default is None.
+
         Returns
         -------
         None.
@@ -417,7 +429,8 @@ class Datahandler:
         self.generateEnvironment()
         self.initializeBuildings()
         self.generateBuildings()
-        self.generateDemands(calcUserProfiles, saveUserProfiles, gen_cars=gen_cars)
+        self.generateDemands(calcUserProfiles, saveUserProfiles, gen_cars=gen_cars, allow_hybrid=allow_hybrid,
+                             user_profiles_path=user_profiles_path)
         self.designDecentralDevices(saveGenerationProfiles=True)
 
         # Central energy supply: a thermal network, an energy hub, or both

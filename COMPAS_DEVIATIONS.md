@@ -20,6 +20,7 @@ Rules:
 | Optional scenario columns `number_of_floors`, `height`, `nb_flats`, `nb_occ` (used for the residential geometry and the users; invalid values are logged and replaced). Prepared for develop on branch `scenario-building-data` | `buildings/building_data.py`, `buildings/typology/residential.py`, `buildings/profiles/users.py`, `buildings/district.py`, `buildings/scenario_validation.py` | yes | (to be created, text in `issue_scenario_building_data.md`) |
 | Scenario columns of compas accepted: `f_PV` instead of `f_PV1`/`f_PV2` (`f_PV + f_STC > 1` only warns), roof segments `roofShape`, `cardinalDirection`, `roofInclination`, `surfaceAreaSuitableForSolarPV` (unusable segments warn, standard PV applies), legacy U-values `thermalTransmittance{Facade,Window,Roof,Floor}` (not used). The PV calculation with `f_PV` and the roof segments follows with the PV topic | `buildings/scenario_validation.py`, `buildings/roof_segments.py` | no | - |
 | `GEOMETRY_SEED_FROM_GML_ID`: geometry of residential buildings drawn from the `gmlId` (same derivation as the old compas branch), independent of `RANDOM_SEED`; default off | `settings/defaults.py`, `utilities/randomness.py`, `datahandler.py`, `buildings/district.py`, `buildings/typology/mixed_use.py` | no | - |
+| `generateDistrictComplete(allow_hybrid=..., user_profiles_path=...)`: load buildings whose files exist (same `gmlId`), take user profiles of residential buildings from a base run (matched by `gmlId`, mixed parts separately), pure load mode refuses files of another building. The old `SAVE_OCC_PROF` (`occ_prof.csv`) is not ported, it is replaced by `user_profiles_path` | `file_io/profile_reuse.py`, `buildings/profiles/demand_generation.py`, `datahandler.py` | no | - |
 
 compas sets in its config: `PROFILE_NAMES=short`, `COMPRESS_PROFILES=True`, `SAVE_MINUTELY_PROFILES=False`,
 `DHW_DESIGN=envelope`, `GEOMETRY_SEED_FROM_GML_ID=True`.
@@ -30,7 +31,7 @@ To be checked one by one: is it still needed by compas, and does it belong into 
 
 | Topic | Old commits (examples) | First assessment |
 |---|---|---|
-| Reuse of user profiles of a base run, recalculation of missing buildings only | `7cc78cd`, `8a009ad`, `a89b6dc` | develop candidate |
+| Serial demand generation (`parallelization="none"`, needed by compas with `NUM_PROCESSES_BES > 1`) | `7cc78cd` | develop candidate |
 | PV potential from roof geometry (several roof surfaces), `pv_standard` | `fa405ca`, `3f94d2f`, `ec5d07d`, `ea8b0a0`, `da8e6c3` | develop candidate (optional mode) |
 | Measured U-values per building, insulation thickness (`calcThick`) | `842949a`, `fe4e195`, `1e9c8b7` | port as legacy (off by default), currently not used |
 | Larger pipes in the simple heating network | `7095647` | to check |
