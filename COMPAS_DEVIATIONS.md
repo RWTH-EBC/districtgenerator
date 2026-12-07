@@ -16,6 +16,10 @@ Rules:
 |---|---|---|---|
 | `Datahandler(demands_path=..., generation_path=...)`: own folders for demand and generation profiles | `datahandler.py`, `utilities/paths.py`, `buildings/profiles/demand_generation.py`, `buildings/typology/mixed_use.py`, `energy_systems/building_energy_system.py`, `energy_systems/central_energy_system.py` | yes | (to be created) |
 | `Datahandler(global_config=...)`: pass an already loaded configuration | `datahandler.py` | yes | same issue |
+| Profile file options `PROFILE_NAMES`, `COMPRESS_PROFILES`, `SAVE_MINUTELY_PROFILES`, `DHW_DESIGN`; rounding of all time series to 3 decimals; loading of `.csv` and `.csv.gz`; `gmlId` in the static file. Prepared for develop on branch `profile-file-options` | `file_io/profile_store.py`, `settings/defaults.py`, `datahandler.py`, `buildings/district.py`, `buildings/typology/mixed_use.py`, `buildings/profiles/demand_generation.py`, `buildings/scenario_validation.py`, `energy_systems/building_energy_system.py` | yes | (to be created) |
+
+compas sets in its config: `PROFILE_NAMES=short`, `COMPRESS_PROFILES=True`, `SAVE_MINUTELY_PROFILES=False`,
+`DHW_DESIGN=envelope`.
 
 ## Still in `aix-heat-dev-compas` (old structure), not yet ported
 
@@ -24,10 +28,9 @@ To be checked one by one: is it still needed by compas, and does it belong into 
 | Topic | Old commits (examples) | First assessment |
 |---|---|---|
 | Additional scenario columns (`gmlId`, `f_PV`, U-values, roof geometry) and `check_values` for missing values | `03b14cd`, `9141d4a`, `e0040dc` | partly develop candidate |
-| Compressed profiles (`COMPRESS_PROFILES`, `*.csv.gz`) | `85fc1b6`, `b2f9156`, `89241cf`, `7944ea6` | develop candidate |
 | Reuse of user profiles of a base run, recalculation of missing buildings only | `7cc78cd`, `8a009ad`, `a89b6dc` | develop candidate |
-| Profile names and `gmlId` mapping | `d19057f`, `06d2e82` | to check |
 | PV potential from roof geometry (several roof surfaces), `pv_standard` | `fa405ca`, `3f94d2f`, `ec5d07d`, `ea8b0a0`, `da8e6c3` | develop candidate (optional mode) |
-| Measured U-values per building, insulation thickness (`calcThick`) | `842949a`, `fe4e195`, `1e9c8b7` | to check |
+| Measured U-values per building, insulation thickness (`calcThick`) | `842949a`, `fe4e195`, `1e9c8b7` | port as legacy (off by default), currently not used |
 | Larger pipes in the simple heating network | `7095647` | to check |
-| Duplicate `create_el_wrapper` call in `Users` | `fccdd65` | bug, develop candidate |
+| Duplicate `create_el_wrapper` call in `Users` | `fccdd65` | bug, still in develop (Dec 2026), fix belongs into develop |
+| `districtgenerator.egg-info` is tracked in git although it is in `.gitignore` | - | develop: `git rm -r --cached districtgenerator.egg-info` |
