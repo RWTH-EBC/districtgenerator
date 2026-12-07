@@ -1139,10 +1139,15 @@ class CentralDeviceConfig(BaseSettings):
 
     # HP parameters (Heat Pump)
     HP__feasible: bool = True  # Is an Heat Pump feasible?
-    HP__CCOP_feasible: bool = True  # Should it be modeled with a constant COP?
-    HP__ASHP_carnot_feasible: bool = False  # Should this be modeled as an Air Source Heat Pump with Carnot efficiency?
-    HP__ASHP_model_feasible: bool = False  # COP model for ammonia large scale heat pumps based on DOI: 10.18462/iir.gl.2018.1386
-    HP__CSV_feasible: bool = False  # Should this be modeled with a CSV file for the COP?
+    # Select the COP calculation for the central electric heat pump.
+    # - constant uses HP__COP_const at every time step, independent of temperatures.
+    # - carnot multiplies the ideal heating COP by the quality factor HP__ASHP_carnot_eff.
+    # - lorentz (ammonia HP) uses logarithmic mean source and sink temperatures,
+    # with corrections for heat-exchanger pinch temperatures, compressor
+    # efficiency and heat losses.
+    # Source is Jensen et al. (2018)
+    # https://doi.org/10.18462/iir.gl.2018.1386
+    HP__cop_model: Literal["constant", "carnot", "lorentz"] = "carnot"  # Choose constant, carnot or lorentz.
     HP__inv_base: float = 1110  # Unsubsidized investment in €/kW.
     HP__life_time: int = 20  # Maximum life time in years.
     HP__cost_om: float = 0.033  # Cost of operation and maintenance as a percentage of investment.
@@ -1347,7 +1352,7 @@ class CentralDeviceConfig(BaseSettings):
     
     @model_validator(mode='after')
     def validate_hp_cc_configuration(self) -> 'CentralDeviceConfig':
-        """Validate HP model selection after dictionaries are built."""
+        """Check device dictionaries and validate the central chiller model selection."""
         hp_dict = getattr(self, 'HP', {})
         cc_dict = getattr(self, 'CC', {})
         
@@ -1356,26 +1361,13 @@ class CentralDeviceConfig(BaseSettings):
         if not cc_dict:
             raise ValueError("CC configuration is missing. Ensure that the CC dictionary is built correctly.")
         
-        hp_flags = [
-            hp_dict.get('CCOP_feasible', False),
-            hp_dict.get('ASHP_carnot_feasible', False),
-            hp_dict.get('ASHP_model_feasible', False),
-            hp_dict.get('CSV_feasible', False)
-        ]
         cc_flags = [
             cc_dict.get('CCOP_feasible', False),
             cc_dict.get('ASCC_model_feasible', False)
         ]
         
-        active_count_hp = sum(hp_flags)
         active_count_cc = sum(cc_flags)
 
-        if hp_dict['feasible'] and active_count_hp > 1:
-            raise ValueError("Only one HP model configuration can be True.")
-            
-        if hp_dict['feasible'] and active_count_hp == 0:
-            raise ValueError("If HP is feasible, at least one HP model configuration must be True.")
-        
         if cc_dict['feasible'] and active_count_cc > 1:
             raise ValueError("Only one CC model configuration can be True.")
         
