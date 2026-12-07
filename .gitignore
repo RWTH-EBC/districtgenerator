@@ -3,6 +3,8 @@ districtgenerator/data/weather/*
 results/*
 districtgenerator.egg-info/*
 optimization_results/*
+/districtgenerator/data/waste_heat/inputs/
+/districtgenerator/data/waste_heat/pfa_profile_library.json
 
 districtgenerator/data/scenarios/*
 !districtgenerator/data/scenarios/example.csv

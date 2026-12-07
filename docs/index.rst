@@ -13,5 +13,6 @@ Welcome to the documentation of the DistrictGenerator!
    README
    modules
    EXAMPLES
+   waste_heat_profiles
    about/index
 

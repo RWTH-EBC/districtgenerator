@@ -39,6 +39,10 @@ from districtgenerator.functions.heating_network_5g import network_5G
 from districtgenerator.functions.design_network_with_node import run_pipeline_node
 from districtgenerator.functions.design_network_with_road import run_pipeline_road, plot_network_context
 from districtgenerator.functions.heating_network_simple import calculate_soil_temperature
+from districtgenerator.functions.waste_heat_sources import estimate_reference_source_heat
+from districtgenerator.functions.waste_heat_profiles import (
+    DEFAULT_PROFILE_LIBRARY, generate_hourly_waste_heat, load_pfa_profile_library,
+)
 from districtgenerator.data_handling.config import GlobalConfig, load_global_config, LocationConfig, TimeConfig, DesignBuildingConfig, EcoConfig, PhysicsConfig, EHDOConfig, PyomoConfig, HeatGridConfig, CalendarConfig, CentralDeviceConfig, DecentralDeviceConfig, ReportConfig
 
 
@@ -147,6 +151,9 @@ class Datahandler:
 
         global_config: GlobalConfig = load_global_config(env_file=env_path)
         self.funding_config = global_config.funding.model_dump()
+        self.waste_heat_config = global_config.waste_heat
+        self.waste_heat_reference = estimate_reference_source_heat(self.waste_heat_config, global_config.physics)
+        self.waste_heat_profiles = None
 
         if filePath is None:
             filePath = os.path.join(srcPath, 'data')
@@ -645,6 +652,25 @@ class Datahandler:
         # calculate the soil temperature profile
         dt = self.time["timeResolution"] / self.time["dataResolution"]
         calculate_soil_temperature(self, dt)
+        self.generateWasteHeatProfiles()
+
+    def generateWasteHeatProfiles(self):
+        """Return source-side hourly profiles independently of the heat network."""
+        reference = self.waste_heat_reference
+        if reference is None:
+            return None
+        library = None
+        if reference.site_type not in ("data_center_air", "data_center_liquid", "wastewater_treatment_effluent"):
+            path = self.waste_heat_config.profile_library
+            if path is not None or DEFAULT_PROFILE_LIBRARY.is_file():
+                library = load_pfa_profile_library(path if path is not None else DEFAULT_PROFILE_LIBRARY)
+        self.waste_heat_profiles = generate_hourly_waste_heat(
+            reference, first_weekday=self.initial_day if self.initial_day is not None else 3,
+            pfa_library=library, profile_mode=self.waste_heat_config.profile_mode,
+        )
+        if self.waste_heat_profiles.streams[0].timing_basis == "UNCHARACTERIZED_NO_PFA_TEMPLATE":
+            warnings.warn(f"No PfA profile template for {reference.site_type}; heat remains uncharacterized.", stacklevel=2)
+        return self.waste_heat_profiles
 
     def is_mixed_building(self, building_type):
         """

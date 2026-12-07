@@ -5,6 +5,7 @@ DistrictGenerator. Each example is executable separately.
 Within the given examples we give a detailed description of the 
 required input, its format and how the output looks like. The 
 order of the examples represents the workflow of the DistrictGenerator.
+The source-side waste heat example can also run independently.
 
 #### How to initialize the datahandler
 
@@ -19,6 +20,11 @@ This includes data respectively time series on solar radiation
 and outdoor temperature for a given location and test reference year.
 - [Generate Environment](https://github.com/RWTH-EBC/districtgenerator/blob/JOSS_submission/examples/e2_generate_environment.py) 
 
+#### Generate source-side waste heat profiles
+
+Example 3 generates an hourly profile for one source or a CSV batch, without
+a district or heat network. See the [method and CLI instructions](waste_heat_profiles.md)
+and [the example script](../examples/e3_generate_waste_heat_profile.py).
 
 #### Initialize buildings of the district
 

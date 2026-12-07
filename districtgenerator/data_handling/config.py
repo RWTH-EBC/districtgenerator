@@ -10,6 +10,10 @@ from pydantic_settings.sources import PydanticBaseSettingsSource
 
 from dotenv import dotenv_values
 
+from districtgenerator.functions.waste_heat_families import (
+    IndustryProfileMode, NON_PFA_SITE_TYPES, SITE_TYPES, SizeInput,
+)
+
 
 ### Helper functions ###
 def parse_float_list(value: any) -> list[float]:
@@ -1518,6 +1522,53 @@ class FundingConfig(BaseSettings):
     model_config = SettingsConfigDict(env_prefix="FUNDING_", extra="ignore")
 
 
+class WasteHeatConfig(BaseSettings):
+    """Site selection, size, and optional location of the prepared PfA library."""
+
+    site_type: Optional[str] = None
+    size: Optional[float] = Field(default=None, gt=0, allow_inf_nan=False)
+    distance_m: Optional[float] = Field(default=None, ge=0, allow_inf_nan=False)
+    size_input: Optional[str] = None
+    profile_library: Optional[Path] = None
+    profile_mode: IndustryProfileMode = "reference_site"
+
+    model_config = SettingsConfigDict(env_prefix="WASTE_HEAT_", extra="ignore")
+
+    @property
+    def size_definition(self) -> Optional[SizeInput]:
+        if self.site_type is None:
+            return None
+        site = SITE_TYPES[self.site_type]
+        key = self.size_input if self.size_input is not None else site.standard.key
+        return next((option for option in site.size_inputs if option.key == key), None)
+
+    @field_validator("size", "distance_m", mode="before")
+    @classmethod
+    def reject_boolean_measurements(cls, value: Any) -> Any:
+        if isinstance(value, bool):
+            raise ValueError("Use a numeric measurement, not a boolean.")
+        return value
+
+    @model_validator(mode="after")
+    def validate_site_input(self) -> "WasteHeatConfig":
+        required = (self.site_type, self.size, self.distance_m)
+        if (all(value is None for value in required) and self.size_input is None
+                and self.profile_mode == "reference_site"):
+            return self
+        if any(value is None for value in required):
+            raise ValueError("Waste heat requires site_type, size and distance_m together.")
+        if self.site_type not in SITE_TYPES:
+            raise ValueError(f"Unknown waste heat site_type: {self.site_type!r}. See SITE_TYPES in waste_heat_families.py.")
+        if self.profile_mode == "typical_industry" and self.site_type in NON_PFA_SITE_TYPES:
+            raise ValueError("typical_industry is only available for PfA-based site types.")
+
+        site = SITE_TYPES[self.site_type]
+        if self.size_definition is None:
+            choices = ", ".join(f"{option.key} ({option.unit})" for option in site.size_inputs)
+            raise ValueError(f"Invalid size_input for {self.site_type!r}. Choose {choices}.")
+        return self
+
+
 class GlobalConfig(BaseModel):
     """
     GlobalConfig class to manage all configurations for the district generator.
@@ -1568,6 +1619,7 @@ class GlobalConfig(BaseModel):
     scenario_name: 'ScenarioName'
     report: 'ReportConfig'
     funding: FundingConfig = Field(default_factory=FundingConfig)
+    waste_heat: WasteHeatConfig = Field(default_factory=WasteHeatConfig)
 
     @model_validator(mode='after')
     def include_renewable_heat_policy_years(self) -> 'GlobalConfig':
@@ -1664,6 +1716,7 @@ def load_global_config(env_file: Optional[str] = None) -> GlobalConfig:
         calendar=CalendarConfig(_env_file=env_file_path),
         scenario_name = ScenarioName(_env_file=env_file_path),
         report=ReportConfig(_env_file=env_file_path),
-        funding=FundingConfig(_env_file=env_file_path)
+        funding=FundingConfig(_env_file=env_file_path),
+        waste_heat=WasteHeatConfig(_env_file=env_file_path),
 
     )
