@@ -110,9 +110,7 @@ def combine_mixed_building_demands(data, saveUserProfiles):
             del combined_building["buildingFeatures"]["mixed_parent_id"]
 
         # Create unique name for combined building
-        combined_building["unique_name"] = profile_store.building_name(data.scenario_name, parent_id,
-                                                                      f"{main_type}+{secondary_type}",
-                                                                      data.profile_names)
+        combined_building["unique_name"] = f"{data.scenario_name}_{parent_id}_{main_type}+{secondary_type}"
 
         # Copy envelope and user objects from main building
         combined_building["envelope"] = copy.deepcopy(main_building["envelope"])
@@ -123,12 +121,7 @@ def combine_mixed_building_demands(data, saveUserProfiles):
         # Combine all demand profiles by summing (element-wise with numpy arrays)
         combined_building["user"].elec = np.array(np.array(main_building["user"].elec) + np.array(secondary_building["user"].elec))
         combined_building["user"].dhw = np.array(np.array(main_building["user"].dhw) + np.array(secondary_building["user"].dhw))
-        # The minutely DHW profile is missing if the profiles were loaded from files saved without it
-        if main_building["user"].dhw_minutely is None or secondary_building["user"].dhw_minutely is None:
-            combined_building["user"].dhw_minutely = None
-        else:
-            combined_building["user"].dhw_minutely = np.array(np.array(main_building["user"].dhw_minutely)
-                                                              + np.array(secondary_building["user"].dhw_minutely))
+        combined_building["user"].dhw_minutely = np.array(np.array(main_building["user"].dhw_minutely) + np.array(secondary_building["user"].dhw_minutely))
         combined_building["user"].heat = np.array(np.array(main_building["user"].heat) + np.array(secondary_building["user"].heat))
         combined_building["user"].cooling = np.array(np.array(main_building["user"].cooling) + np.array(secondary_building["user"].cooling))
         combined_building["user"].gains = np.array(np.array(main_building["user"].gains) + np.array(secondary_building["user"].gains))
@@ -239,16 +232,12 @@ def combine_mixed_building_demands(data, saveUserProfiles):
                             #   coolingload=combined_building["envelope"].coolingload, #TODO: Check why not saved
                             #   dhwpower=combined_building["envelope"].dhwpower, #TODO: Check why not saved
                               path=os.path.join(data.resultPath, 'demands'),
-                              individual_car_profiles=combined_building["user"].individual_car_profiles,
-                              compress=data.compress_profiles,
-                              save_minutely=data.save_minutely_profiles,
-                              building_features=combined_building["buildingFeatures"])
+                              individual_car_profiles=combined_building["user"].individual_car_profiles)
 
             profile_store.save_heating_profile(heat=combined_building["user"].heat,
                                     cooling=combined_building["user"].cooling,
                                     name=combined_building["unique_name"],
-                                    path=os.path.join(data.resultPath, 'demands'),
-                                    compress=data.compress_profiles)
+                                    path=os.path.join(data.resultPath, 'demands'))
 
         # Mark both buildings for removal
         buildings_to_remove.append(main_idx)
@@ -374,8 +363,7 @@ def split_mixed_buildings(data):
             main_row["fixed_floors"] = main_floors
 
             main_building["buildingFeatures"] = main_row
-            main_building["unique_name"] = profile_store.building_name(data.scenario_name, idx, main_type,
-                                                                   data.profile_names, suffix="Main")
+            main_building["unique_name"] = f"{data.scenario_name}_{idx}_{main_type}_Main"
             buildings_to_process.append(main_building)
 
             # Create secondary building
@@ -389,8 +377,7 @@ def split_mixed_buildings(data):
             secondary_row["fixed_floors"] = secondary_floors
 
             secondary_building["buildingFeatures"] = secondary_row
-            secondary_building["unique_name"] = profile_store.building_name(data.scenario_name, idx, secondary_type,
-                                                                            data.profile_names, suffix="Secondary")
+            secondary_building["unique_name"] = f"{data.scenario_name}_{idx}_{secondary_type}_Secondary"
             buildings_to_process.append(secondary_building)
 
             logger.debug(f"Split mixed building {building['buildingFeatures']['original_bldg_id']}: "

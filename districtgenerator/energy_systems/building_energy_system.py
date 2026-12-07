@@ -7,7 +7,6 @@ import os
 import numpy as np
 
 from districtgenerator.energy_systems import technologies
-from districtgenerator.file_io import profile_store
 from districtgenerator.environment.solar import SUN
 
 class BES:
@@ -108,22 +107,14 @@ class BES:
         # "How refrigerant cycle modeling shapes the techno-economic analysis
         #  of centralized vs. decentralized heat supply systems for city districts"
 
-        # DHW_DESIGN='envelope' uses the specific DHW power per building type instead (no minutely profile)
-        if self.design_building_data.get("dhw_design", "minutely") == "envelope":
-            max_power_dhw = building["envelope"].dhwpower
-            self.design_load_dhw = building["envelope"].dhwpower
-        else:
-            dhw_minutely = building["user"].dhw_minutely
-            if dhw_minutely is None:
-                raise ValueError(f"No minutely DHW profile for building {building.get('unique_name')}: "
-                                 f"load profiles saved with SAVE_MINUTELY_PROFILES=True or set DHW_DESIGN=envelope.")
-            max_power_dhw = np.max(dhw_minutely)
-            window_steps = 60  # 60-minute moving average (1-min timestep)
-            kernel = np.ones(window_steps) / window_steps
-            heat_W_rolling = np.convolve(dhw_minutely, kernel, mode="same")
+        dhw_minutely = building["user"].dhw_minutely
+        max_power_dhw = np.max(dhw_minutely)
+        window_steps = 60  # 60-minute moving average (1-min timestep)
+        kernel = np.ones(window_steps) / window_steps
+        heat_W_rolling = np.convolve(dhw_minutely, kernel, mode="same")
 
-            Q_nom_DHW_W = float(np.max(heat_W_rolling))
-            self.design_load_dhw = Q_nom_DHW_W
+        Q_nom_DHW_W = float(np.max(heat_W_rolling))
+        self.design_load_dhw = Q_nom_DHW_W
 
         # Design load for cooling
         self.design_load_cooling = building["envelope"].coolingload
@@ -309,10 +300,15 @@ def design_decentral_devices(data, saveGenerationProfiles=True):
         # optionally save generation profiles
         if saveGenerationProfiles == True:
             generation_path = os.path.join(data.resultPath, 'generation')
-            for kind, values in (("PV", building["user"].generationPV), ("STC", building["user"].generationSTC)):
-                profile_store.save_generation_profile(values, generation_path, building["unique_name"], kind,
-                                                      profile_names=getattr(data, "profile_names", "scenario"),
-                                                      compress=getattr(data, "compress_profiles", False))
+            os.makedirs(generation_path, exist_ok=True)
+            np.savetxt(os.path.join(generation_path, 'decentralPV_' + building["unique_name"] + '.csv'),
+                       building["user"].generationPV,
+                       delimiter=';',
+                       fmt='%.2f')
+            np.savetxt(os.path.join(generation_path, 'decentralSTC_' + building["unique_name"] + '.csv'),
+                       building["user"].generationSTC,
+                       delimiter=';',
+                       fmt='%.2f')
 
     if any(candidates):
         from districtgenerator.optimization.heating_concept import choose_heating_concept

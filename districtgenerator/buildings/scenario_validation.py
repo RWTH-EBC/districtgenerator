@@ -17,8 +17,7 @@ logger = logging.getLogger(__name__)
 
 REQUIRED_COLUMNS = ("id", "building", "year", "retrofit", "construction_type", "night_setback", "area", "heater",
                     "cooling", "EV", "f_TES", "f_BAT", "f_PV1", "f_PV2", "f_STC", "gamma_PV", "ev_charging")
-# gmlId identifies the building in other data sources and is copied into the static profile file
-OPTIONAL_COLUMNS = ("dhw_heater", "cooler", "position", "mean_drawoff_dhw", "fixed_floors", "gmlId")
+OPTIONAL_COLUMNS = ("dhw_heater", "cooler", "position", "mean_drawoff_dhw", "fixed_floors")
 
 RESIDENTIAL_TYPES = ("SFH", "TH", "MFH", "AB")
 # Single heater values besides HEATING_CONCEPTS: district heating (DH) and local heat network (heat_grid)
