@@ -222,6 +222,11 @@ class DesignBuildingConfig(BaseSettings):
     T_heatlimit: float = 15.0       # Limit temperature (for heat pump design)
     ventilation_rate: float = 0.5  # Room ventilation rate in 1/h (per hour)
     thermal_model_type: str = '7R2C'  # Thermal building model type. Possible entries are '5R1C' and '7R2C'
+    # Design load of the domestic hot water (DHW) supply:
+    # 'minutely': maximum of the 60-minute moving average of the minutely DHW profile (needs that profile,
+    #             i.e. SAVE_MINUTELY_PROFILES=True if profiles are loaded from files)
+    # 'envelope': specific DHW power per building type (dhwpower) times the floor area, no minutely profile needed
+    dhw_design: Literal['minutely', 'envelope'] = 'minutely'
 
     # --- Building heating-system design temperatures by age class and retrofit level ---
     # retrofit: 0=standard, 1=retrofit, 2=advanced retrofit
@@ -656,6 +661,15 @@ class Scenario(BaseSettings):
     # Household electricity profiles with the numba-compiled FastElectricityProfile of richardsonpy (about 100x faster).
     # Statistically equivalent, but not bit-identical to the original model; False uses the original richardsonpy model.
     fast_el_profiles: bool = False
+    # Names of buildings and profile files: 'scenario' gives <scenario>_<id>_<type> and decentralPV_<name>.csv,
+    # 'short' gives <id>_<type> and <name>_generationPV.csv (e.g. 0_SFH_timeseries.csv, 0_SFH_generationPV.csv).
+    profile_names: Literal['scenario', 'short'] = 'scenario'
+    # Write demand time series and decentral generation profiles gzip-compressed (*.csv.gz, about 7x smaller).
+    # Loading accepts both formats.
+    compress_profiles: bool = False
+    # Write the minutely DHW profile (<name>_timeseries_minutely.csv). Loading works without it, but the DHW design
+    # with DHW_DESIGN=minutely needs it; use DHW_DESIGN=envelope if the profile is not saved.
+    save_minutely_profiles: bool = True
     # Logging: if DG_LOG_LEVEL or DG_LOG_FILE is set, the Datahandler calls districtgenerator.setup_logging().
     # Leave both empty (None) to keep the logging setup of your application.
     dg_log_level: Optional[str] = None # Minimum level of the messages: DEBUG, INFO, WARNING or ERROR. INFO if only DG_LOG_FILE is set.
