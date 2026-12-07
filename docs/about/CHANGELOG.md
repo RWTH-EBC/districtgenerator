@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- New config parameters for the profile files: `PROFILE_NAMES=short` names buildings and their files `<id>_<type>`
+  (e.g. `0_SFH_timeseries.csv`, generation profiles `0_SFH_generationPV.csv`) instead of
+  `<scenario>_<id>_<type>` and `decentralPV_<name>.csv`; `COMPRESS_PROFILES=True` writes demand time series and
+  generation profiles gzip-compressed (`*.csv.gz`); `SAVE_MINUTELY_PROFILES=False` skips the minutely DHW profile.
+  Defaults keep the previous behaviour.
+- Loading of profiles accepts `*.csv` and `*.csv.gz` (compressed preferred) and works without the minutely DHW profile
+- All demand time series are saved with 3 decimals (heating and cooling were already rounded)
+- A `gmlId` column of the scenario file is allowed and copied into `<name>_static.csv`
+- New config parameter `DHW_DESIGN=envelope`: DHW design load from the specific DHW power per building type
+  (`dhwpower`) instead of the minutely DHW profile (default `minutely`)
 - Logging: all messages of the package use the `logging` module instead of `print()`; the package only adds a
   `NullHandler` and prints nothing unless logging is set up
 - New `districtgenerator.setup_logging(level, log_file)` for colored console output and a log file (by default

@@ -41,6 +41,8 @@ def demand_context(data):
             "random_seed": data.random_seed,
             "flat_parallelization": data.flat_parallelization,
             "flat_max_workers": data.flat_max_workers,
+            "compress_profiles": data.compress_profiles,
+            "save_minutely_profiles": data.save_minutely_profiles,
             "design_building_data": data.design_building_data}
 
 
@@ -110,7 +112,10 @@ def run_demand_worker(context, building, calcUserProfiles, saveUserProfiles, gen
                                    heatlimit=building["envelope"].heatlimit,
                                    path=demands_path,
                                    time_cfg=time_cfg,
-                                   individual_car_profiles=building["user"].individual_car_profiles)
+                                   individual_car_profiles=building["user"].individual_car_profiles,
+                                   compress=context.get("compress_profiles", False),
+                                   save_minutely=context.get("save_minutely_profiles", True),
+                                   building_features=building["buildingFeatures"])
     else:
         (building["user"].elec, building["user"].dhw, building["user"].dhw_minutely,
          building["user"].occ, building["user"].gains,
@@ -142,7 +147,8 @@ def run_demand_worker(context, building, calcUserProfiles, saveUserProfiles, gen
             profile_store.save_heating_profile(heat=building["user"].heat,
                                           cooling=building["user"].cooling,
                                           name=building["unique_name"],
-                                          path=demands_path)
+                                          path=demands_path,
+                                          compress=context.get("compress_profiles", False))
     else:
         heat, cooling = profile_store.load_heating_profiles(name=building["unique_name"], path=demands_path)
         building["user"].heat = heat

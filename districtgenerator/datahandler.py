@@ -276,6 +276,9 @@ class Datahandler:
         self.flat_parallelization = global_config.scenario.flat_parallelization
         self.flat_max_workers = global_config.scenario.flat_max_workers
         self.fast_el_profiles = global_config.scenario.fast_el_profiles
+        self.profile_names = global_config.scenario.profile_names
+        self.compress_profiles = global_config.scenario.compress_profiles
+        self.save_minutely_profiles = global_config.scenario.save_minutely_profiles
         self.building_max_workers = global_config.scenario.building_max_workers
         self.design_energy_hub = global_config.scenario.design_energy_hub
 
@@ -470,7 +473,8 @@ class Datahandler:
                                     EV_carcharging_ondemand=EV_carcharging_ondemand, EV_carprofile=EV_carprofile,
                                     ev_capacity=ev_capacity, ice_carprofile=ice_carprofile, nb_units=nb_units,
                                     nb_occ=nb_occ, heatload=heatload, bivalent=bivalent, heatlimit=heatlimit,
-                                    path=path, time_cfg=self.time, individual_car_profiles=individual_car_profiles)
+                                    path=path, time_cfg=self.time, individual_car_profiles=individual_car_profiles,
+                                    compress=self.compress_profiles, save_minutely=self.save_minutely_profiles)
 
     def saveHeatingProfile(self, heat, cooling, name, path):
         """
@@ -491,7 +495,8 @@ class Datahandler:
         -------
         None.
         """
-        profile_store.save_heating_profile(heat=heat, cooling=cooling, name=name, path=path)
+        profile_store.save_heating_profile(heat=heat, cooling=cooling, name=name, path=path,
+                                           compress=self.compress_profiles)
 
     def loadProfiles(self, name, path, gen_cars=True):
         """
