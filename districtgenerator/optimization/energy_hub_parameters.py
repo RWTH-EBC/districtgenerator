@@ -18,8 +18,11 @@ generation profiles) and economic parameters for every support year.
 """
 
 import logging
+import os
 import numpy as np
 import districtgenerator.time_series.medoid as clustering
+from districtgenerator.time_series.resolution import changeResolution
+from districtgenerator.utilities.paths import REFERENCE_DIR
 from districtgenerator.time_series.clustering import select_profile_periods
 import time
 import copy
@@ -236,8 +239,10 @@ def get_params(data):
     for key, value in central_device_data.items():
         all_models[key] = {
             "enabled": value.get("feasible", False),
-            "cop_model": value.get("cop_model"),
             "CCOP_feasible": value.get("CCOP_feasible", False),
+            "ASHP_carnot_feasible": value.get("ASHP_carnot_feasible", False),
+            "ASHP_model_feasible": value.get("ASHP_model_feasible", False),
+            "CSV_feasible": value.get("CSV_feasible", False),
             "ASCC_model_feasible": value.get("ASCC_model_feasible", False),
             "eta": value.get("eta", 0) * 100,
             "life_time": value.get("life_time", 0),
@@ -408,30 +413,18 @@ def get_params(data):
     COP_base = calc_COP(data, clusterHorizon, devs, "GroundHP", [t_c_in, dt_c, t_h_in, dt_h])
     devs["GroundHP"]["COP"] = {year: COP_base for year in ecoData["interpolation_points"]}
     
-    # Central electric heat pump with one explicitly selected COP method.
-    devs["HP"] = {
-        "feasible": all_models["HP"]["enabled"],
-        "cop_model": all_models["HP"]["cop_model"],
-        "COP_const": all_models["HP"]["COP_const"],
-        "inv_var": all_models["HP"]["inv_var"],
-        "inv_base": all_models["HP"]["inv_base"],
-        "life_time": all_models["HP"]["life_time"],
-        "cost_om": all_models["HP"]["cost_om"] / 100,
-        "min_cap": all_models["HP"]["min_cap"],
-        "max_cap": all_models["HP"]["max_cap"],
-    }
+    # Heat pump (depending on investment and COP, it can be an air source or a default heat pump)
 
-    cop_model = devs["HP"]["cop_model"]
-    if cop_model == "constant":
-        COP_base = np.ones((data.time["clusterNumber"], clusterHorizon)) * all_models["HP"]["COP_const"]
-    elif cop_model == "carnot":
-        COP_base = np.ones((data.time["clusterNumber"], clusterHorizon))
-        eta_carnot = all_models["HP"]["ASHP_carnot_eff"]
-        for d in range(data.time["clusterNumber"]):
-            for t in range(clusterHorizon):
-                COP_base[d][t] = eta_carnot * (heat_grid["T_hot_heating_network"][d][t] + 273.15) / (heat_grid["T_hot_heating_network"][d][t] - param["T_air"][d][t])
-    elif cop_model == "lorentz":
-        devs["HP"].update({
+    # Air source heat pump
+    if all_models["HP"]["ASHP_model_feasible"]:
+        devs["HP"] = {
+            "feasible": all_models["HP"]["enabled"],
+            "inv_var": all_models["HP"]["inv_var"],
+            "inv_base": all_models["HP"]["inv_base"],
+            "life_time": all_models["HP"]["life_time"],
+            "cost_om": all_models["HP"]["cost_om"] / 100,
+            "min_cap": all_models["HP"]["min_cap"],
+            "max_cap": all_models["HP"]["max_cap"],
             "dT_evap": 10,                                                                              # K,    temperature difference in evaporator (how much the air cools down in the evaporator); Source: JENSEN J. et al. Heat pump COP, part 2: generalized COP estimation of heat pump processes
             "dT_cond": heat_grid["T_hot_heating_network"] - heat_grid["T_cold_heating_network"],        # K,    temperature difference in condenser (how much network's fluid heats up in the condenser)
             "dT_pinch_cond": 2,                                                                         # K,    temperature difference between both fluids in the condenser at pinch point; Source: Klingebiel et al. https://doi.org/10.1016/j.enbuild.2023.113397
@@ -439,7 +432,8 @@ def get_params(data):
             "eta_compr": 0.8,                                                                           # ---,  isentropic efficiency of compression; Source: Wirtz et al. https://doi.org/10.1016/j.apenergy.2019.114158
             "heatloss_compr": 0.3,                                                                      # ---,  heat loss rate of compression; # Source: JENSEN J. et al. Heat pump COP, part 2: generalized COP estimation of heat pump processes
             "COP_max": 7,                                                                               # ---,  maximum heat pump COP
-        })
+        }
+
         # Temperatures
         t_c_in = param["T_air"] + 273.15                                                                # heat source inlet (Air)
         dt_c = devs["HP"]["dT_evap"]                                                                    # heat source temperature difference
@@ -448,11 +442,48 @@ def get_params(data):
 
         # Calculate heat pump COPs for each support year (currently the same values for all years since weather is constant) -> May be changed
         COP_base = calc_COP(data, clusterHorizon, devs, "HP", [t_c_in, dt_c, t_h_in, dt_h])
-    else:
-        raise ValueError(f"Unknown central HP COP model: {cop_model!r}")
+        devs["HP"]["COP"] = {year: COP_base for year in ecoData["interpolation_points"]}
 
-    # Weather and network temperatures stay the same across support years.
-    devs["HP"]["COP"] = {year: COP_base for year in ecoData["interpolation_points"]}
+    # Default heat pump
+    else:
+        devs["HP"] = {
+            "feasible": all_models["HP"]["enabled"],
+            "CCOP_feasible": all_models["HP"]["CCOP_feasible"],
+            "ASHP_carnot_feasible": all_models["HP"]["ASHP_carnot_feasible"],
+            "CSV_feasible": all_models["HP"]["CSV_feasible"],
+            "COP_const": all_models["HP"]["COP_const"],
+            "inv_var": all_models["HP"]["inv_var"],
+            "inv_base": all_models["HP"]["inv_base"],
+            "life_time": all_models["HP"]["life_time"],
+            "cost_om": all_models["HP"]["cost_om"] / 100,
+            "min_cap": all_models["HP"]["min_cap"],
+            "max_cap": all_models["HP"]["max_cap"],
+        }
+
+        # COP assignment for each support year (same values for all years since weather is constant)
+        if all_models["HP"]["CCOP_feasible"]:
+            COP_base = np.ones((data.time["clusterNumber"], clusterHorizon)) * all_models["HP"]["COP_const"]
+            devs["HP"]["COP"] = {year: COP_base for year in ecoData["interpolation_points"]}
+
+        elif all_models["HP"]["ASHP_carnot_feasible"]:
+            COP_base = np.ones((data.time["clusterNumber"], clusterHorizon))
+            eta_carnot = all_models["HP"]["ASHP_carnot_eff"]
+            for d in range(data.time["clusterNumber"]):
+                for t in range(clusterHorizon):
+                    COP_base[d][t] = eta_carnot * (heat_grid["T_hot_heating_network"][d][t] + 273.15) / (heat_grid["T_hot_heating_network"][d][t] - param["T_air"][d][t])
+            devs["HP"]["COP"] = {year: COP_base for year in ecoData["interpolation_points"]}
+
+        elif all_models["HP"]["CSV_feasible"]:
+            COP_unclustered = np.loadtxt(os.path.join(REFERENCE_DIR, 'energy_systems', 'coefficient_of_performance.txt'))
+            # The COP file has an hourly resolution; adapt it to the time resolution of the model
+            if data.time["timeResolution"] != 3600:
+                COP_unclustered = changeResolution(COP_unclustered, 3600, data.time["timeResolution"], "mean")
+            # Cluster COP time series
+            COP_base = np.ones((data.time["clusterNumber"], clusterHorizon))
+            for d in range(data.time["clusterNumber"]):
+                for t in range(clusterHorizon):
+                    COP_base[d][t] = COP_unclustered[clusterHorizon * param["typedays"][d] + t]
+            devs["HP"]["COP"] = {year: COP_base for year in ecoData["interpolation_points"]}
 
     # Electric boiler
     devs["EB"] = {
