@@ -13,7 +13,8 @@ from teaser.project import Project
 from districtgenerator.buildings import thermal
 from districtgenerator.buildings.profiles.users import Users
 from districtgenerator.buildings.typology import mixed_use, non_residential, residential
-from districtgenerator.energy_systems.technologies import get_cooling_supply, get_heating_candidates
+from districtgenerator.buildings.scenario_validation import validate_scenario
+from districtgenerator.settings.defaults import DesignBuildingConfig
 from districtgenerator.utilities.randomness import building_seed, seeded_random_state
 
 logger = logging.getLogger(__name__)
@@ -55,9 +56,9 @@ def parse_position(val):
     return val
 
 
-def load_scenario(scenario_file_path, scenario_name):
+def load_scenario(scenario_file_path, scenario_name, design_building_data=None):
     """
-    Read the scenario file of a district and validate the supply selection of each building.
+    Read the scenario file of a district and validate its values.
 
     Parameters
     ----------
@@ -65,11 +66,19 @@ def load_scenario(scenario_file_path, scenario_name):
         Folder of the scenario files.
     scenario_name : str
         Name of the scenario file without extension.
+    design_building_data : dict, optional
+        Building design configuration with the allowed ``buildings_short``, ``retrofit_short`` and
+        ``construction_type_short``. Defaults to the values of ``DesignBuildingConfig``.
 
     Returns
     -------
     pandas.DataFrame
         One row per building, indexed by building id.
+
+    Raises
+    ------
+    ValueError
+        If the scenario file contains invalid values (see ``scenario_validation.validate_scenario``).
     """
     # %% load scenario file with building information
     scenario = (pd.read_csv(os.path.join(scenario_file_path, f"{scenario_name}.csv"), delimiter=";",
@@ -84,13 +93,14 @@ def load_scenario(scenario_file_path, scenario_name):
         # Replace 1 values with "EH_DHW"
         scenario["dhw_heater"] = scenario["dhw_heater"].replace({1: "EH_DHW", "1": "EH_DHW", 1.0: "EH_DHW"})
 
-    # Validate supply selections before generating buildings/demands.
-    for building_id, features in scenario.iterrows():
-        try:
-            get_heating_candidates(features["heater"])
-            get_cooling_supply(features)
-        except ValueError as exc:
-            raise ValueError(f"Building {building_id}: {exc}") from exc
+    # Validate all values before generating buildings/demands.
+    if design_building_data is None:
+        design_building_data = DesignBuildingConfig().__dict__
+    validate_scenario(scenario,
+                      building_types=design_building_data["buildings_short"],
+                      retrofit_levels=design_building_data["retrofit_short"],
+                      construction_types=design_building_data["construction_type_short"],
+                      scenario_name=f"{scenario_name}.csv")
 
     return scenario
 

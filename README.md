@@ -95,31 +95,43 @@ to learn how to use the different components.
 To generate your district, you need to know some information about its buildings. 
 The minimal input data set was defined following the [TABULA archetype approach](https://webtool.building-typology.eu/#bm):
 
-- id: building ID (just numerate the buildings)
-- building: building type (SFH = single family house, TH = terraced house, MFH = multi family house, AB = apartment block, OB = office building, SC = school, GS = grocery store, RE = restaurant, MFH+GR = multi family house + grocery store, AB+GR = apartment block + grocery store, MFH+RE = multi family house + restaurant, AB+RE = apartment block + restaurant)
-- year: construction year (the calendar year in which the building was constructed)
+- id: building ID (just numerate the buildings, every id must be unique)
+- building: building type
+  - residential: SFH = single family house, TH = terraced house, MFH = multi family house, AB = apartment block
+  - non-residential: OB = office building, SC = school, GS = grocery store, RE = restaurant, UNI = research building,
+    HOSPITAL = healthcare building, CULTURE = cultural building, SPORT = sports hall, RETAIL = retail building,
+    WORKSHOP = workshop building
+  - mixed use: two types joined with `+`, at least one of them residential, e.g. MFH+RETAIL, AB+GS or MFH+RE
+- year: construction year (the calendar year in which the building was constructed, at least 1860)
 - construction_type: building thermal mass (0 = lightweight construction, 1 = medium construction, 2 = heavyweight construction)
 - retrofit: retrofit state according to TABULA (0: existing state, 1: usual refurbishment, 2: advanced refurbishment)
-- area: reference floor area (given in square meters)
+- area: reference floor area (given in square meters, > 0)
 - night_setback: night temperature setback (0 = no night setback, 1 = with night setback)
-- heater: selected heat generator type (HP = heat pump, CHP = combined heat and power, FC = fuel cell, BOI = boiler, heat_grid = district heating).
+- heater: selected heat generator type (HP = heat pump, GHP/BHP/H2HP/OHP = hybrid heat pump with gas/biomass/hydrogen/oil
+  boiler, BOI = gas boiler, BBOI/OBOI/H2BOI = biomass/oil/hydrogen boiler, EH = electric heater, CHP = combined heat
+  and power, FC = fuel cell, DH = district heating, heat_grid = local heat network of the district).
   Use `opt` or a candidate list such as `opt:[HP,BOI]` to select the cheapest feasible
   heating concept with existing sizing rules.
-- dhw_heater: selected domestic hot water generator type (0: no decentral domestic hot water generator, EH_DHW = electric heater)
+- dhw_heater (optional): selected domestic hot water generator type (0 or empty: no decentral domestic hot water generator, 1 or EH_DHW = electric heater)
 - cooling: calculation of cooling demand (0 = no cooling, 1 = with cooling)
-- cooler: cooling supply (`CC` = local compression chiller, `cooling_grid` = network cooling).
+- cooler (optional): cooling supply (`CC` = local compression chiller, `cooling_grid` = network cooling).
   If omitted, `heater=heat_grid` uses network cooling; other heaters use local CC.
   Only applies when `cooling=1`.
 - EV: electric vehicle share - fraction between 0 and 1 representing the proportion of electric vehicles in the building's total vehicle inventory
-- fTES: thermal energy storage size in liters per kW heating capacity of the heat generation system
-- fBAT: battery storage size in Wh per W of PV system power (Wh/W_PV)
-- fPV1: fraction of total roof area covered with photovoltaics (the side with azimuth angle gammaPV, based on TABULA building typology roof area data)
-- fPV2: other side of the roof
-- fSTC: fraction of roof area equipped with solar thermal collectors (based on TABULA building typology roof area data)
-- gammaPV: azimuth angle of roof side 1 in degrees (0° = south-facing orientation)
-- EV_charging: electric vehicle charging behavior (bidirectional = charging and discharging with use as electricity storage, on-demand = charging as needed, intelligent = optimized charging)
+- f_TES: thermal energy storage size in liters per kW heating capacity of the heat generation system (>= 0)
+- f_BAT: battery storage size in Wh per W of PV system power (Wh/W_PV, >= 0)
+- f_PV1: fraction of total roof area covered with photovoltaics (the side with azimuth angle gamma_PV, based on TABULA building typology roof area data)
+- f_PV2: other side of the roof (f_PV1 + f_PV2 must not exceed 1)
+- f_STC: fraction of roof area equipped with solar thermal collectors (based on TABULA building typology roof area data)
+- gamma_PV: azimuth angle of roof side 1 in degrees (0° = south-facing orientation, east negative, west positive)
+- ev_charging: electric vehicle charging behavior (bi_directional = charging and discharging with use as electricity storage, on_demand = charging as needed, intelligent = optimized charging)
 
 The example_decentral.csv file can be used as [template](https://github.com/RWTH-EBC/districtgenerator/blob/master/districtgenerator/data/inputs/scenarios/example_decentral.csv).
+
+The scenario file is checked when it is loaded. Invalid values, missing columns or empty cells stop the run with one
+error message that lists every error with building id, column, given value and allowed values. Values that are valid
+but implausible only produce a warning: a construction year in the future, an area below 20 m² or above 100000 m²,
+f_TES above 200 l/kW, f_BAT above 5 Wh/W, gamma_PV outside -180° to 180°, and unknown columns.
 
 ### Additional configuration categories and input data
 
