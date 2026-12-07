@@ -10,8 +10,8 @@ import numpy as np
 import pandas as pd
 from teaser.project import Project
 
-from districtgenerator.buildings import thermal
-from districtgenerator.buildings.profiles.users import Users
+from districtgenerator.buildings import building_data, thermal
+from districtgenerator.buildings.profiles.users import RES_BUILDINGS, Users
 from districtgenerator.buildings.typology import mixed_use, non_residential, residential
 from districtgenerator.file_io import profile_store
 from districtgenerator.buildings.scenario_validation import validate_scenario
@@ -230,6 +230,11 @@ def generate_buildings(data):
 
         # %% create user object
         # containing number occupants, electricity demand,...
+        # Flats and occupants of residential buildings may be given in the scenario (optional columns)
+        if building["buildingFeatures"]["building"] in RES_BUILDINGS:
+            nb_flats, nb_occ = building_data.flats_and_occupants(building["buildingFeatures"])
+        else:
+            nb_flats, nb_occ = None, None
         user_seed = building_seed(data.random_seed, building["buildingFeatures"], "users")
         with seeded_random_state(user_seed):
             building["user"] = Users(building=building["buildingFeatures"]["building"],
@@ -237,7 +242,8 @@ def generate_buildings(data):
                                      year_of_construction=building["buildingFeatures"]["year"],
                                      retrofit=building["buildingFeatures"]["retrofit"],
                                      SIA2024=data.SIA2024, random_seed=user_seed,
-                                     fast_el_profiles=data.fast_el_profiles)
+                                     fast_el_profiles=data.fast_el_profiles,
+                                     nb_flats=nb_flats, nb_occ=nb_occ)
 
         night_setback = building["buildingFeatures"]["night_setback"]
         # %% calculate design heat loads

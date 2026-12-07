@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Optional scenario columns `number_of_floors`, `height`, `nb_flats` and `nb_occ` (e.g. from 3D city models): given
+  values are used for the residential geometry and the users, missing values keep the estimates, invalid or
+  inconsistent values are logged and replaced by the estimate (`nb_occ` not matching `nb_flats`: 2 occupants per flat).
+  New module `buildings/building_data.py`, new parameters `Users(nb_flats=..., nb_occ=...)`
 - New config parameters for the profile files: `PROFILE_NAMES=short` names buildings and their files `<id>_<type>`
   (e.g. `0_SFH_timeseries.csv`, generation profiles `0_SFH_generationPV.csv`) instead of
   `<scenario>_<id>_<type>` and `decentralPV_<name>.csv`; `COMPRESS_PROFILES=True` writes demand time series and
