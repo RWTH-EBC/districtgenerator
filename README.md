@@ -126,6 +126,16 @@ The minimal input data set was defined following the [TABULA archetype approach]
 - gamma_PV: azimuth angle of roof side 1 in degrees (0° = south-facing orientation, east negative, west positive)
 - ev_charging: electric vehicle charging behavior (bi_directional = charging and discharging with use as electricity storage, on_demand = charging as needed, intelligent = optimized charging)
 
+Optional building data, e.g. from 3D city models or a census (empty cells or missing columns keep the estimates;
+invalid or inconsistent values are logged as a warning and replaced by the estimate or fallback in brackets):
+
+- number_of_floors (optional): number of floors of a residential building, whole number >= 1 (estimated from the floor area)
+- height (optional): height of a residential building in m; the storey height is height / number_of_floors if it lies
+  between 2.5 m and 4.0 m (otherwise 3.3 m before 1960, 2.5 m from 1960)
+- nb_flats (optional): number of flats of a residential building, whole number >= 1 (estimated from the floor area)
+- nb_occ (optional): occupants per flat as a list with one entry per flat, each 1 to 5, e.g. `[2, 3]`; only used
+  together with nb_flats (if the list does not match nb_flats: 2 occupants per flat; without nb_occ: drawn per flat)
+
 The example_decentral.csv file can be used as [template](https://github.com/RWTH-EBC/districtgenerator/blob/master/districtgenerator/data/inputs/scenarios/example_decentral.csv).
 
 The scenario file is checked when it is loaded. Invalid values, missing columns or empty cells stop the run with one

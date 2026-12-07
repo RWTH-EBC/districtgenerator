@@ -3,6 +3,8 @@ Residential buildings based on the TABULA German building typology, created with
 """
 from teaser.project import Project
 
+from districtgenerator.buildings import building_data
+
 
 def one_floor_area_range(building_type):
     """
@@ -28,9 +30,10 @@ def add_residential_building(prj, building, building_type, bldgs, building_rando
     """
     Add a residential building to the TEASER project.
 
-    The number of floors is estimated from the floor area of the building and a random
-    floor area per storey from the TABULA typology. The storey height depends on the
-    year of construction.
+    The number of floors is taken from the optional scenario column ``number_of_floors``, otherwise it is
+    estimated from the floor area of the building and a random floor area per storey from the TABULA typology.
+    The storey height is the optional building ``height`` divided by the number of floors if this lies within
+    ``building_data.FLOOR_HEIGHT_RANGE``, otherwise it depends on the year of construction.
 
     Parameters
     ----------
@@ -59,16 +62,19 @@ def add_residential_building(prj, building, building_type, bldgs, building_rando
         # tabula standard
         construction_data = 'tabula_de_standard'
 
-    # Determining the number of floors in a building based on its type.
-    # The method estimates the number of floors by:
+    # Floors fixed by mixed building splitting take precedence, then the number of floors of the scenario.
+    # Otherwise the number of floors is estimated based on the building type:
     # - Assigning a range of possible floor areas per level based on building type.
     # - Randomly selecting a value within the assigned range using the TABULA German Building Typology.
     # - Calculating the total number of floors by dividing the building’s total floor area
     #   by the selected single-floor area.
-
-    # Check if floors are already fixed those are used (from mixed building splitting)
     if "fixed_floors" in building["buildingFeatures"]:
         number_of_floors = building["buildingFeatures"]["fixed_floors"]
+    else:
+        number_of_floors = building_data.number_of_floors(building["buildingFeatures"])
+
+    if number_of_floors is not None:
+        pass  # given by mixed building splitting or by the scenario
     elif building_type == "single_family_house":
         one_floor_area = building_random.randint(*one_floor_area_range(building_type))
         # Calculate the number of floors, rounding to the nearest integer and ensuring at least 1
@@ -93,15 +99,13 @@ def add_residential_building(prj, building, building_type, bldgs, building_rando
         # Calculate the number of floors, rounding to the nearest integer and ensuring at least 3
         number_of_floors = max(3, round(building["buildingFeatures"]["area"] / one_floor_area))
 
-    # Determining the typical floor height based on the building's construction year.
-    # Older buildings (constructed before 1960) generally have higher ceilings, while newer buildings
-    # (built from 1960 onwards) tend to have lower ceilings.
+    # Floor height from the building height of the scenario, if given and plausible. Otherwise the typical
+    # floor height based on the building's construction year: older buildings (constructed before 1960)
+    # generally have higher ceilings, while newer buildings (built from 1960 onwards) tend to have lower ceilings.
     # Source: https://www.wohnung.com/ratgeber/418/alt-und-neubau-deckenhoehe
-
-    if building["buildingFeatures"]["year"] < 1960:
-        height_of_floors = 3.3  # m
-    elif building["buildingFeatures"]["year"] >= 1960:
-        height_of_floors = 2.5  # m
+    height_of_floors = building_data.floor_height(building["buildingFeatures"], number_of_floors)
+    if height_of_floors is None:
+        height_of_floors = 3.3 if building["buildingFeatures"]["year"] < 1960 else 2.5  # m
 
     # add buildings to TEASER project
     prj.add_residential(name="ResidentialBuildingTabula",

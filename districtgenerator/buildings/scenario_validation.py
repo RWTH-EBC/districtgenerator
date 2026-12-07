@@ -11,13 +11,17 @@ from numbers import Real
 
 import pandas as pd
 
+from districtgenerator.buildings.building_data import OPTIONAL_BUILDING_DATA_COLUMNS
 from districtgenerator.energy_systems.technologies import HEATING_CONCEPTS, get_heating_candidates
 
 logger = logging.getLogger(__name__)
 
 REQUIRED_COLUMNS = ("id", "building", "year", "retrofit", "construction_type", "night_setback", "area", "heater",
                     "cooling", "EV", "f_TES", "f_BAT", "f_PV1", "f_PV2", "f_STC", "gamma_PV", "ev_charging")
-OPTIONAL_COLUMNS = ("dhw_heater", "cooler", "position", "mean_drawoff_dhw", "fixed_floors")
+# Building data columns (floors, height, flats, occupants) are checked when the buildings are created:
+# invalid values are logged and replaced by estimates, see buildings/building_data.py
+OPTIONAL_COLUMNS = ("dhw_heater", "cooler", "position", "mean_drawoff_dhw", "fixed_floors") \
+    + OPTIONAL_BUILDING_DATA_COLUMNS
 
 RESIDENTIAL_TYPES = ("SFH", "TH", "MFH", "AB")
 # Single heater values besides HEATING_CONCEPTS: district heating (DH) and local heat network (heat_grid)

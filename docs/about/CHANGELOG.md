@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Optional scenario columns `number_of_floors`, `height`, `nb_flats` and `nb_occ` (e.g. from 3D city models): given
+  values are used for the residential geometry and the users, missing values keep the estimates, invalid or
+  inconsistent values are logged and replaced by the estimate (`nb_occ` not matching `nb_flats`: 2 occupants per flat).
+  New module `buildings/building_data.py`, new parameters `Users(nb_flats=..., nb_occ=...)`
 - Logging: all messages of the package use the `logging` module instead of `print()`; the package only adds a
   `NullHandler` and prints nothing unless logging is set up
 - New `districtgenerator.setup_logging(level, log_file)` for colored console output and a log file (by default
