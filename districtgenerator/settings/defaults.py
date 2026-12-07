@@ -1048,15 +1048,6 @@ class CentralDeviceConfig(BaseSettings):
 
     Each device has parameters such as feasibility, efficiency, lifetime, investment costs,
     and operational characteristics.
-
-    Use C_HP__COP_MODEL to select how the central electric heat pump calculates COP.
-
-    - constant uses HP__COP_const at every time step, independent of temperatures.
-    - carnot multiplies the ideal heating COP by the quality factor HP__ASHP_carnot_eff.
-    - lorentz (ammonia HP) uses logarithmic mean source and sink temperatures
-      with corrections for heat-exchanger pinch temperatures, compressor
-      efficiency and heat losses. See Jensen et al. (2018),
-      https://doi.org/10.18462/iir.gl.2018.1386.
     """
 
     # PV parameters (Photovoltaic System)
