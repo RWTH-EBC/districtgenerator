@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- New value `PARALLELIZATION=none`: the demands of the buildings are calculated one after another in the calling
+  process, without process or thread pool (e.g. if the application already runs several districts in parallel
+  processes, which must not be nested, or for debugging)
 - Logging: all messages of the package use the `logging` module instead of `print()`; the package only adds a
   `NullHandler` and prints nothing unless logging is set up
 - New `districtgenerator.setup_logging(level, log_file)` for colored console output and a log file (by default
