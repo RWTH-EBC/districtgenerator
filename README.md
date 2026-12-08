@@ -159,6 +159,7 @@ The `heating_system` column must contain one of the following values:
 | `Biomassekessel`                        | Biomass boiler (pellets)                                                         |
 | `Ölkessel`                              | Oil boiler                                                                       |
 | `Wasserstoffkessel`                     | Hydrogen boiler                                                                  |
+| `Nachtspeicherheizung`                  | Night storage heater, modelled as direct electric heating (`EH`); storage/night charging is not modelled |
 | `opt`                                   | Optimize the building heating system from all allowed decentralized technologies |
 | `opt_geg`                               | Optimize using the GEG-compatible technology set                                 |
 | `HP,BBOI`  | Optimize using only the listed decentralized technologies                        |

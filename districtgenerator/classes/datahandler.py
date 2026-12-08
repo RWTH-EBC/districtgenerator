@@ -2725,6 +2725,7 @@ class Datahandler:
                 "Biomassekessel": "BBOI",
                 "Ölkessel": "OBOI",
                 "Wasserstoffkessel": "H2BOI",
+                "Nachtspeicherheizung": "EH",  # modelled as direct electric heating; storage/night charging not modelled
                 "opt": "opt",
                 "opt_geg": "opt_geg",
                 "heat_grid": "heat_grid",
