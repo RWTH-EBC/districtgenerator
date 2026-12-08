@@ -1139,14 +1139,6 @@ class CentralDeviceConfig(BaseSettings):
 
     # HP parameters (Heat Pump)
     HP__feasible: bool = True  # Is an Heat Pump feasible?
-    # Select the COP calculation for the central electric heat pump.
-    # - constant uses HP__COP_const at every time step, independent of temperatures.
-    # - carnot multiplies the ideal heating COP by the quality factor HP__ASHP_carnot_eff.
-    # - lorentz (ammonia HP) uses logarithmic mean source and sink temperatures,
-    # with corrections for heat-exchanger pinch temperatures, compressor
-    # efficiency and heat losses.
-    # Source is Jensen et al. (2018)
-    # https://doi.org/10.18462/iir.gl.2018.1386
     HP__cop_model: Literal["constant", "carnot", "lorentz"] = "carnot"  # Choose constant, carnot or lorentz.
     HP__inv_base: float = 1110  # Unsubsidized investment in €/kW.
     HP__life_time: int = 20  # Maximum life time in years.
