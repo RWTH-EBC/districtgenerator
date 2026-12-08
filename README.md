@@ -169,8 +169,8 @@ Notes (based on mapping checks/logic):
 - Buildings are filtered out if values are missing/invalid or if:
   - `gross_floor_area` is missing/≤0 or > 20000
   - `heat_relevance` is not `wärmerelevant`
-  - `construction_year` is missing/unparseable
   - `renovation_state_simulated` is not one of: `unsaniert`, `teilsaniert`, `vollsaniert`, `saniert`
+- If `construction_year` is missing/unparseable, the building is kept with the default year 1980 and a message is printed.
 
 The mapping also converts EPSG:25833 coordinates to a local coordinate system (`x_local`, `y_local`).
 

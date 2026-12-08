@@ -2865,8 +2865,13 @@ class Datahandler:
 
             construction_year = safe_convert_year(row.get("construction_year"))
             if construction_year is None:
-                construction_year = 1980 # Default value for missing or invalid construction year
-                return None
+                print(
+                    f"Building at row {row_index}"
+                    f"{f' (alkis_id={alkis_id})' if alkis_id is not None else ''}: "
+                    f"missing or invalid construction year, using default 1980 | "
+                    f"field='construction_year', value='{row.get('construction_year')}'"
+                )
+                construction_year = 1980  # Default value for missing or invalid construction year
 
             retrofit_status = map_retrofit_status(row.get("renovation_state_simulated"))
             if retrofit_status is None:
