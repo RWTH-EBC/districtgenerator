@@ -12,6 +12,7 @@ import os
 import numpy as np
 from teaser.project import Project
 from districtgenerator.buildings.typology.non_residential import GenericNonResidential, NonResidential
+from districtgenerator.buildings.thermal import legacy_u_values
 
 
 class Envelope:
@@ -64,6 +65,8 @@ class Envelope:
         self.alpha_Sc = {}
 
         self.prj = prj
+        self.building_params = building_params
+        self.thick_req = None  # additional insulation per component (CALC_INSULATION_THICKNESS)
         self.id = building_params["id"]
         self.construction_year = building_params["year"]
         self.construction_data = construction_data
@@ -479,6 +482,12 @@ class Envelope:
                                                 + sum(self.d["window"]
                                                     / self.Lambda["window"])
                                                 + self.R_se["window"])))
+
+            # Legacy options of the compas branch (off by default)
+            if self.design_building_data.get("use_scenario_u_values", False):
+                legacy_u_values.apply_scenario_u_values(self.U, self.building_params, floor_key="floor")
+            self.thick_req = (legacy_u_values.insulation_thickness(self)
+                              if self.design_building_data.get("calc_insulation_thickness", False) else None)
 
             # Adjust the heating set temperature to account for the occupant behavior
             # This is done to account for:

@@ -227,6 +227,11 @@ class DesignBuildingConfig(BaseSettings):
     #             i.e. SAVE_MINUTELY_PROFILES=True if profiles are loaded from files)
     # 'envelope': specific DHW power per building type (dhwpower) times the floor area, no minutely profile needed
     dhw_design: Literal['minutely', 'envelope'] = 'minutely'
+    # Legacy options of the compas branch (residential buildings only):
+    # measured U-values of the scenario (columns thermalTransmittanceFacade/Roof/Floor/Window) replace the TABULA values
+    use_scenario_u_values: bool = False
+    # additional insulation in m needed to reach the U-values (5R1C only, envelope.thick_req)
+    calc_insulation_thickness: bool = False
 
     # --- Building heating-system design temperatures by age class and retrofit level ---
     # retrofit: 0=standard, 1=retrofit, 2=advanced retrofit
@@ -485,6 +490,10 @@ class HeatGridConfig(BaseSettings):
     topology_option: str = "node"  # Whether consider road constraints in pipeline topology optimization, selected between:"node" and "road"
     temperature_mode: str = "constant" # selected between: "constant" and "heating_curve"(controlled within limits depending on the outdoor temperature)
     heuristic: bool = True # selected between: True (heuristic method) and False (optimization method)
+    # Simple thermal network: if the required nominal diameter exceeds the largest pipe of the catalogue (high linear
+    # heat density, e.g. large non-residential buildings on a small district area), use the largest pipe with a
+    # warning instead of stopping with an error.
+    pipe_size_fallback: bool = False
     D_heating_network: float = 1.0      # Distance between the centerlines of the supply and return pipelines in meters.
     T_hot_cooling_network: float = 12.0  # Flow temperature of the cooling network in degrees Celsius.
     T_cold_cooling_network: float = 6.0  # Return temperature of the cooling network in degrees Celsius.

@@ -23,11 +23,13 @@ Rules:
 | `GEOMETRY_SEED_FROM_GML_ID`: geometry of residential buildings drawn from the `gmlId` (same derivation as the old compas branch), independent of `RANDOM_SEED`; default off | `settings/defaults.py`, `utilities/randomness.py`, `datahandler.py`, `buildings/district.py`, `buildings/typology/mixed_use.py` | no | - |
 | `generateDistrictComplete(allow_hybrid=..., user_profiles_path=...)`: load buildings whose files exist (same `gmlId`), take user profiles of residential buildings from a base run (matched by `gmlId`, mixed parts separately), pure load mode refuses files of another building. The old `SAVE_OCC_PROF` (`occ_prof.csv`) is not ported, it is replaced by `user_profiles_path` | `file_io/profile_reuse.py`, `buildings/profiles/demand_generation.py`, `datahandler.py` | no | - |
 | `PARALLELIZATION=none`: serial demand generation without pool (needed by compas with `NUM_PROCESSES_BES > 1`). Prepared for develop on branch `serial-demand-generation` | `buildings/profiles/demand_generation.py`, `settings/defaults.py` | yes | (to be created, text in `C:\Local-AI\issue_texte_districtgenerator.md`, no. 6) |
-| Revert of develop PR #172 (`4d2ec5a`, central heat pump COP selection): changes the operating costs of e7/e8, but the reference results were not updated, so `tests/test_results.py` fails. **Before the next merge of `develop`, revert this revert** (`git revert <revert commit>`), otherwise #172 stays removed | `settings/defaults.py`, `optimization/energy_hub_parameters.py`, `.env.CONFIG.EXAMPLE` | - | fix in develop (reference results) |
+| Revert of develop PR #172 (`4d2ec5a`, central heat pump COP selection): changes the operating costs of e7/e8, but the reference results were not updated, so `tests/test_results.py` fails. **Before the next merge of `develop`, revert this revert** (`git revert 938b1a2`), otherwise #172 stays removed | `settings/defaults.py`, `optimization/energy_hub_parameters.py`, `.env.CONFIG.EXAMPLE` | - | fix in develop (reference results) |
+| Legacy `USE_SCENARIO_U_VALUES` (measured U-values of the scenario replace the TABULA values of residential buildings) and `CALC_INSULATION_THICKNESS` (`envelope.thick_req`, 5R1C only), both off by default and currently not used by compas. Not ported: the U-value comparison log and `thick_req` in the static file | `buildings/thermal/legacy_u_values.py`, `buildings/thermal/model_5r1c/envelope.py`, `buildings/thermal/model_7r2c/envelope.py`, `settings/defaults.py` | no | - |
+| `PIPE_SIZE_FALLBACK`: simple thermal network uses the largest pipe with a warning instead of an error if the required DN exceeds the catalogue; default off | `energy_systems/heating_network.py`, `settings/defaults.py` | yes | (to be created, text in `C:\Local-AI\issue_texte_districtgenerator.md`, no. 8) |
 
 compas sets in its config: `PROFILE_NAMES=short`, `COMPRESS_PROFILES=True`, `SAVE_MINUTELY_PROFILES=False`,
-`DHW_DESIGN=envelope`, `GEOMETRY_SEED_FROM_GML_ID=True`, `PV_ROOF_SEGMENTS=True` (former `pv_standard=False`);
-with zone-parallel runs `PARALLELIZATION=none`.
+`DHW_DESIGN=envelope`, `GEOMETRY_SEED_FROM_GML_ID=True`, `PIPE_SIZE_FALLBACK=True`, `PV_ROOF_SEGMENTS=True`
+(former `pv_standard=False`); with zone-parallel runs `PARALLELIZATION=none`.
 
 ## Still in `aix-heat-dev-compas` (old structure), not yet ported
 
@@ -35,7 +37,5 @@ To be checked one by one: is it still needed by compas, and does it belong into 
 
 | Topic | Old commits (examples) | First assessment |
 |---|---|---|
-| Measured U-values per building, insulation thickness (`calcThick`) | `842949a`, `fe4e195`, `1e9c8b7` | port as legacy (off by default), currently not used |
-| Larger pipes in the simple heating network | `7095647` | to check |
 | Duplicate `create_el_wrapper` call in `Users` | `fccdd65` | bug, still in develop (Dec 2026), fix belongs into develop |
 | `districtgenerator.egg-info` is tracked in git although it is in `.gitignore` | - | develop: `git rm -r --cached districtgenerator.egg-info` |

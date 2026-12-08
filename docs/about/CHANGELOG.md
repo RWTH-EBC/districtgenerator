@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- aix-heat-dev (compas): new config parameter `PIPE_SIZE_FALLBACK`: the simple thermal network uses the largest
+  pipe of the catalogue with a warning if the required nominal diameter is larger (default `False`: error)
+- aix-heat-dev (compas): legacy config parameters `USE_SCENARIO_U_VALUES` (U-values of the scenario replace the
+  TABULA values) and `CALC_INSULATION_THICKNESS` (5R1C), both `False` by default
 - aix-heat-dev (compas): new config parameter `PV_ROOF_SEGMENTS` places PV on the roof segments of the scenario
   (net areas, whole modules per segment, own tilt and azimuth); the column `f_PV` is used as `f_PV1` with
   `f_PV2 = 0`. New module `energy_systems/roof_pv.py`

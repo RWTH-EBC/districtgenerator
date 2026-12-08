@@ -14,6 +14,7 @@ that the API can be rendered consistently by Sphinx-based documentation.
 import numpy as np
 from teaser.project import Project
 from districtgenerator.buildings.typology.non_residential import GenericNonResidential, NonResidential
+from districtgenerator.buildings.thermal import legacy_u_values
 import logging
 from districtgenerator.buildings.thermal.vdi6007_common import impedence_parallel, long_wave_radiation, tri2star
 
@@ -253,6 +254,8 @@ class Envelope:
         self.alpha_Sc = {}
 
         self.prj = prj
+        self.building_params = building_params
+        self.thick_req = None  # CALC_INSULATION_THICKNESS is only implemented for 5R1C
         self.id = building_params["id"]
         self.construction_year = building_params["year"]
         self.construction_data = construction_data
@@ -654,6 +657,10 @@ class Envelope:
                                                 + sum(self.d["window"]
                                                       / self.Lambda["window"])
                                                 + self.R_se["window"])))
+
+            # Legacy option of the compas branch (off by default)
+            if self.design_building_data.get("use_scenario_u_values", False):
+                legacy_u_values.apply_scenario_u_values(self.U, self.building_params, floor_key="groundfloor")
 
             # Adjust the heating set temperature to account for the occupant behavior
             # This is done to account for:

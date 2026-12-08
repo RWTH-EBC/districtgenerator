@@ -94,6 +94,38 @@ def heating_network(data):
 
     return data
 
+def select_pipe(pipe_data, diameter, label, fallback=False):
+    """
+    Smallest pipe of the catalogue with a nominal diameter of at least ``diameter``.
+
+    Parameters
+    ----------
+    pipe_data : pandas.DataFrame
+        Pipe catalogue with the column "Nominal diameter (DN)".
+    diameter : float
+        Required nominal diameter.
+    label : str
+        Network and section for the messages, e.g. "heating network dist".
+    fallback : bool, optional
+        PIPE_SIZE_FALLBACK (compas, aix-heat-dev): if no pipe is large enough, use the largest pipe with a
+        warning instead of raising an error. The default is False.
+
+    Returns
+    -------
+    pandas.Series
+        Selected catalogue row.
+    """
+    available = pipe_data[pipe_data["Nominal diameter (DN)"] >= diameter]
+    if not available.empty:
+        return available.loc[available["Nominal diameter (DN)"].idxmin()]
+    if not fallback:
+        raise ValueError(f"No pipe large enough for {label}: DN {diameter}.")
+    pipe = pipe_data.loc[pipe_data["Nominal diameter (DN)"].idxmax()]
+    logger.warning(f"Simple thermal network ({label}): required DN {diameter:.0f} exceeds the largest pipe of the "
+                   f"catalogue, using DN {pipe['Nominal diameter (DN)']}.")
+    return pipe
+
+
 def calc_costs(data):
     """Estimate network pipe sizes and investment from connected demand.
 
@@ -141,10 +173,8 @@ def calc_costs(data):
             density = grid[f"net_sum_{kind}_demand"] / length / 1000 / 1000 * 3600
             diameter = (21.255 * np.log(density) + 48.064 if section == "dist"
                         else 19.983 * np.exp(0.021 * density))
-            available = data.pipe_data[data.pipe_data["Nominal diameter (DN)"] >= diameter]
-            if available.empty:
-                raise ValueError(f"No pipe large enough for {kind} network {section}: DN {diameter}.")
-            pipe = available.loc[available["Nominal diameter (DN)"].idxmin()]
+            pipe = select_pipe(data.pipe_data, diameter, f"{kind} network {section}",
+                               fallback=grid.get("pipe_size_fallback", False))
             grid[f"DN_{kind}_{section}"] = pipe["Nominal diameter (DN)"]
             grid[f"da_{kind}_{section}"] = pipe["Outer diameter (pipe) (mm)"]
             grid[f"di_{kind}_{section}"] = pipe["Outer diameter (pipe) (mm)"] - 2 * pipe["Thickness (pipe) (mm)"]
