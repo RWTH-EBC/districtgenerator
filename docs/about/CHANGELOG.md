@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- requirements: removed unused `setuptools`, `seaborn`, `geopy`, `xlsxwriter`; added `holidays` (imported in
+  `environment/site.py`, so far only installed via OpenDHW); minimum versions `numpy>=1.26`, `pandas>=2.0`;
+  `openpyxl~=3.1` instead of an exact version
 - aix-heat-dev (compas): new config parameter `PIPE_SIZE_FALLBACK`: the simple thermal network uses the largest
   pipe of the catalogue with a warning if the required nominal diameter is larger (default `False`: error)
 - aix-heat-dev (compas): legacy config parameters `USE_SCENARIO_U_VALUES` (U-values of the scenario replace the
