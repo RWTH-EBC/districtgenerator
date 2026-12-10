@@ -1,20 +1,171 @@
 """
 Saving and loading of generated demand profiles as CSV files.
 
-Each building is stored in three files in the demands folder: hourly time series,
-minutely DHW time series and static values such as design loads.
+Each building is stored in up to three files in the demands folder: hourly time series,
+minutely DHW time series (optional) and static values such as design loads.
+
+Time series are rounded to 3 decimals. With ``compress=True`` they are written gzip-compressed
+(``*.csv.gz``); loading accepts both formats and prefers the compressed file.
 """
 import json
+import logging
 import os
 
 import numpy as np
 import pandas as pd
 
+logger = logging.getLogger(__name__)
+
+#: Naming of buildings and profile files (setting ``PROFILE_NAMES``)
+PROFILE_NAMES_SCENARIO = "scenario"  # <scenario>_<id>_<type>, generation files decentralPV_<name>.csv
+PROFILE_NAMES_SHORT = "short"        # <id>_<type>, generation files <name>_generationPV.csv
+PROFILE_NAMES = (PROFILE_NAMES_SCENARIO, PROFILE_NAMES_SHORT)
+
+#: Columns of the scenario file that are copied into the static file to identify the building
+STATIC_ID_COLUMNS = ("gmlId",)
+
+#: Decimals of the saved time series
+DECIMALS = 3
+GZIP_OPTIONS = {"method": "gzip", "compresslevel": 6}
+
+
+def building_name(scenario_name, bldg_id, building_type, profile_names=PROFILE_NAMES_SCENARIO, suffix=None):
+    """
+    Unique name of a building, also used as prefix of its profile files.
+
+    Parameters
+    ----------
+    scenario_name : str
+        Name of the scenario.
+    bldg_id : int or str
+        Building id from the scenario file.
+    building_type : str
+        Building type, e.g. 'SFH' or 'MFH+OB'.
+    profile_names : str, optional
+        'scenario' (default): '<scenario>_<id>_<type>'; 'short': '<id>_<type>'.
+    suffix : str, optional
+        Appended with '_', e.g. 'Main' or 'Secondary' for the parts of mixed buildings.
+
+    Returns
+    -------
+    str
+    """
+    if profile_names not in PROFILE_NAMES:
+        raise ValueError(f"Unknown profile_names '{profile_names}', allowed: {PROFILE_NAMES}")
+    name = f"{bldg_id}_{building_type}"
+    if profile_names == PROFILE_NAMES_SCENARIO:
+        name = f"{scenario_name}_{name}"
+    if suffix:
+        name = f"{name}_{suffix}"
+    return name
+
+
+def generation_file_name(name, kind, profile_names=PROFILE_NAMES_SCENARIO, compress=False):
+    """
+    File name of a decentral generation profile.
+
+    Parameters
+    ----------
+    name : str
+        Unique building name.
+    kind : str
+        'PV' or 'STC'.
+    profile_names : str, optional
+        'scenario' (default): 'decentral<kind>_<name>.csv'; 'short': '<name>_generation<kind>.csv'.
+    compress : bool, optional
+        Append '.gz' for gzip-compressed files.
+
+    Returns
+    -------
+    str
+    """
+    if profile_names not in PROFILE_NAMES:
+        raise ValueError(f"Unknown profile_names '{profile_names}', allowed: {PROFILE_NAMES}")
+    if profile_names == PROFILE_NAMES_SHORT:
+        file_name = f"{name}_generation{kind}.csv"
+    else:
+        file_name = f"decentral{kind}_{name}.csv"
+    return file_name + (".gz" if compress else "")
+
+
+def save_generation_profile(values, path, name, kind, profile_names=PROFILE_NAMES_SCENARIO, compress=False):
+    """
+    Save a decentral generation profile (one value per line) and remove the file in the other format.
+
+    Parameters
+    ----------
+    values : array-like
+        Generation profile in W.
+    path : str
+        Generation folder.
+    name : str
+        Unique building name.
+    kind : str
+        'PV' or 'STC'.
+    profile_names : str, optional
+        See :func:`generation_file_name`.
+    compress : bool, optional
+        Write a gzip-compressed file.
+
+    Returns
+    -------
+    str
+        Path of the written file.
+    """
+    os.makedirs(path, exist_ok=True)
+    file_path = os.path.join(path, generation_file_name(name, kind, profile_names, compress))
+    # np.savetxt compresses automatically because of the .gz suffix; np.loadtxt reads both formats
+    np.savetxt(file_path, values, delimiter=';', fmt='%.2f')
+    _remove_other_format(file_path)
+    return file_path
+
+
+def _remove_other_format(written_path):
+    """
+    Remove the file of the same profile in the other format (.csv <-> .csv.gz).
+
+    Loading prefers the compressed file, so a stale .csv.gz next to a newly written .csv
+    would otherwise be loaded instead of the new results.
+    """
+    other = written_path[:-3] if written_path.endswith(".gz") else written_path + ".gz"
+    if os.path.exists(other):
+        os.remove(other)
+
+
+def _write_csv(df, path, compress=False):
+    """Write a time series DataFrame rounded to DECIMALS, optionally compressed. Returns the written path."""
+    file_path = path + (".gz" if compress else "")
+    # Rounding instead of a fixed float_format: same precision, but no trailing zeros ("5.0" instead of "5.000")
+    df.round(DECIMALS).to_csv(file_path, sep=';', index=False, compression=GZIP_OPTIONS if compress else None)
+    _remove_other_format(file_path)
+    return file_path
+
+
+def _existing_csv(path):
+    """Path of an existing CSV file: the compressed file if present, otherwise the plain file, otherwise None."""
+    for candidate in (path + ".gz", path):
+        if os.path.exists(candidate):
+            return candidate
+    return None
+
+
+def _static_ids(building_features):
+    """Values of STATIC_ID_COLUMNS that are given in the building features."""
+    if building_features is None:
+        return {}
+    ids = {}
+    for column in STATIC_ID_COLUMNS:
+        value = building_features.get(column) if hasattr(building_features, "get") else None
+        if value is not None and not (isinstance(value, float) and np.isnan(value)):
+            ids[column] = value
+    return ids
+
 
 def save_profiles(name, elec, dhw, dhw_minutely, occ, gains, EV_carcharging_ondemand,
                            EV_carprofile, ev_capacity, ice_carprofile, nb_units,
                            nb_occ, heatload, bivalent, heatlimit, path, time_cfg,
-                           individual_car_profiles=None):
+                           individual_car_profiles=None, compress=False, save_minutely=True,
+                           building_features=None):
     """
     Save profiles to csv. Used by the Datahandler and by worker processes.
 
@@ -56,6 +207,13 @@ def save_profiles(name, elec, dhw, dhw_minutely, occ, gains, EV_carcharging_onde
         Picklable subset of Datahandler.time (timeResolution, dataLength).
     individual_car_profiles : list, optional
         Per-vehicle profile data.
+    compress : bool, optional
+        Write the time series gzip-compressed (``*.csv.gz``). The default is False.
+    save_minutely : bool, optional
+        Write the minutely DHW time series. The default is True.
+    building_features : dict or pandas.Series, optional
+        Features of the building; the values of ``STATIC_ID_COLUMNS`` (e.g. ``gmlId``) are written into the
+        static file if given.
 
     Returns
     -------
@@ -101,11 +259,7 @@ def save_profiles(name, elec, dhw, dhw_minutely, occ, gains, EV_carcharging_onde
                 ts_dict[f'Car_availability_car_{i}'] = car['availability_profile']
 
     df_ts = pd.DataFrame(ts_dict)
-    df_ts.to_csv(
-        os.path.join(path, f"{name}_timeseries.csv"),
-        sep=';',
-        index=False
-    )
+    _write_csv(df_ts, os.path.join(path, f"{name}_timeseries.csv"), compress)
 
     # Singular Data points (static)
     static_dict = {
@@ -118,6 +272,7 @@ def save_profiles(name, elec, dhw, dhw_minutely, occ, gains, EV_carcharging_onde
         'heatlimit': [heatlimit],
         'car_info': [json.dumps(car_info_list)]
     }
+    static_dict.update({column: [value] for column, value in _static_ids(building_features).items()})
 
     df_static = pd.DataFrame(static_dict)
     df_static.to_csv(
@@ -128,20 +283,15 @@ def save_profiles(name, elec, dhw, dhw_minutely, occ, gains, EV_carcharging_onde
     )
 
     # Minutely timeseries data points (currently only used for domestic hot water demand)
-    ts_minutely_dict = {
-        'timestep': np.arange(len(dhw_minutely)) * (1 / 60),  # Index-Column (hour of the year)
-        'dhw_minutely': dhw_minutely
-    }
-
-    df_ts_minutely = pd.DataFrame(ts_minutely_dict)
-    df_ts_minutely.to_csv(
-        os.path.join(path, f"{name}_timeseries_minutely.csv"),
-        sep=';',
-        index=False
-    )
+    if save_minutely and dhw_minutely is not None:
+        ts_minutely_dict = {
+            'timestep': np.arange(len(dhw_minutely)) * (1 / 60),  # Index-Column (hour of the year)
+            'dhw_minutely': dhw_minutely
+        }
+        _write_csv(pd.DataFrame(ts_minutely_dict), os.path.join(path, f"{name}_timeseries_minutely.csv"), compress)
 
 
-def save_heating_profile(heat, cooling, name, path):
+def save_heating_profile(heat, cooling, name, path, compress=False):
     """
     Save heating demand to csv. Standalone counterpart of
     Datahandler.saveHeatingProfile, usable inside a worker process.
@@ -156,23 +306,20 @@ def save_heating_profile(heat, cooling, name, path):
         Unique building name.
     path : string
         Results path.
+    compress : bool, optional
+        Write the time series gzip-compressed (``*.csv.gz``). The default is False.
 
     Returns
     -------
     None.
     """
     ts_path = os.path.join(path, f"{name}_timeseries.csv")
-    if os.path.exists(ts_path):
-        df_ts = pd.read_csv(ts_path, sep=';')
-    else:
-        df_ts = pd.DataFrame()
+    existing = _existing_csv(ts_path)
+    df_ts = pd.read_csv(existing, sep=';') if existing is not None else pd.DataFrame()
 
     df_ts['heating'] = heat
     df_ts['cooling'] = cooling
-    df_ts.to_csv(ts_path,
-                 index=False,
-                 sep=';',
-                 float_format='%.3f')
+    _write_csv(df_ts, ts_path, compress)
 
 
 def load_profiles(name, path, time_cfg, gen_cars=True):
@@ -195,6 +342,12 @@ def load_profiles(name, path, time_cfg, gen_cars=True):
     -------
     tuple
         Same layout as Datahandler.loadProfiles.
+
+    Notes
+    -----
+    Time series are read from ``*.csv.gz`` if present, otherwise from ``*.csv``. The minutely DHW file is
+    optional (see ``SAVE_MINUTELY_PROFILES``); without it, ``dhw_minutely`` is None. It is only needed for the
+    DHW design with ``DHW_DESIGN=minutely``.
     """
     ts_path = os.path.join(path, f"{name}_timeseries.csv")
     static_path = os.path.join(path, f"{name}_static.csv")
@@ -202,20 +355,24 @@ def load_profiles(name, path, time_cfg, gen_cars=True):
 
     error_msg = "Before loading profiles, please make sure to generate them first by setting calcUserProfiles to True in the generateDistrictComplete function. If you have already generated the profiles, please check if the files exist in the specified path."
 
-    if not os.path.exists(ts_path): raise FileNotFoundError(f"Timeseries file not found: {ts_path} \n{error_msg}")
+    ts_file = _existing_csv(ts_path)
+    if ts_file is None: raise FileNotFoundError(f"Timeseries file not found: {ts_path}(.gz) \n{error_msg}")
     if not os.path.exists(static_path): raise FileNotFoundError(f"Static file not found: {static_path} \n{error_msg}")
-    if not os.path.exists(ts_minutely_path): raise FileNotFoundError(f"Minutely timeseries file not found: {ts_minutely_path} \n{error_msg}")
 
-    df_ts = pd.read_csv(ts_path, sep=";")
+    df_ts = pd.read_csv(ts_file, sep=";")
     df_static = pd.read_csv(static_path, sep=";")
-    df_ts_minutely = pd.read_csv(ts_minutely_path, sep=";")
 
     elec = df_ts['elec'].to_numpy()
     dhw = df_ts['dhw'].to_numpy()
     occ = df_ts['occ'].to_numpy()
     gains = df_ts['gains'].to_numpy()
 
-    dhw_minutely = df_ts_minutely['dhw_minutely'].to_numpy()
+    ts_minutely_file = _existing_csv(ts_minutely_path)
+    if ts_minutely_file is not None:
+        dhw_minutely = pd.read_csv(ts_minutely_file, sep=";")['dhw_minutely'].to_numpy()
+    else:
+        logger.debug(f"No minutely DHW profile of {name} in {path}")
+        dhw_minutely = None
 
     nb_flats = int(df_static['nb_units'].iloc[0])
     nb_main_rooms = nb_flats
@@ -283,5 +440,8 @@ def load_heating_profiles(name, path):
         (heat, cooling)
     """
     ts_path = os.path.join(path, f"{name}_timeseries.csv")
-    df_ts = pd.read_csv(ts_path, sep=";")
+    ts_file = _existing_csv(ts_path)
+    if ts_file is None:
+        raise FileNotFoundError(f"Timeseries file not found: {ts_path}(.gz)")
+    df_ts = pd.read_csv(ts_file, sep=";")
     return df_ts['heating'].to_numpy(), df_ts['cooling'].to_numpy()

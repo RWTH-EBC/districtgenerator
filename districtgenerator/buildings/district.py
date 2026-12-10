@@ -13,6 +13,7 @@ from teaser.project import Project
 from districtgenerator.buildings import thermal
 from districtgenerator.buildings.profiles.users import Users
 from districtgenerator.buildings.typology import mixed_use, non_residential, residential
+from districtgenerator.file_io import profile_store
 from districtgenerator.buildings.scenario_validation import validate_scenario
 from districtgenerator.settings.defaults import DesignBuildingConfig
 from districtgenerator.utilities.randomness import building_seed, seeded_random_state
@@ -135,8 +136,8 @@ def initialize_buildings(data):
         building["buildingFeatures"]["original_bldg_id"] = bldg_id # Used for tracking the building throughout the mixed building splitting and combining process
 
 
-        # Unique name = "<id>_<building type>"
-        name = f"{data.scenario_name}_{bldg_id}_{row['building']}"
+        # Unique name = "<scenario>_<id>_<building type>" or "<id>_<building type>", see PROFILE_NAMES
+        name = profile_store.building_name(data.scenario_name, bldg_id, row['building'], data.profile_names)
         if name in name_pool:
             logger.warning(f"Building id {bldg_id} ({row['building']}) appears more than once in the scenario: "
                            f"only the first row is used.")
