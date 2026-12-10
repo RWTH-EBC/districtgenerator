@@ -127,6 +127,46 @@ class TestComponentConstructions(unittest.TestCase):
                 np.testing.assert_allclose(default.U["window"], explicit.U["window"])
 
 
+class TestOverlappingAgeGroups(unittest.TestCase):
+    """
+    Envelopes choose the same TABULA element as TEASER where age groups overlap.
+
+    In the TEASER data, the retrofitted outer walls of single family houses cover [2002, 2010] and [2010, 2015], the
+    retrofitted roofs [2002, 2009] and [2009, 2015]. TEASER takes the first match; the envelopes must not append the
+    layers of both matches.
+    """
+
+    CASES = [(year, construction) for year in (2009, 2010)
+             for construction in ("tabula_de_retrofit", "tabula_de_adv_retrofit")]
+
+    @staticmethod
+    def teaser_layers(building, names):
+        """Layer thicknesses of the first TEASER element of the building whose name is in `names`."""
+        zone = building.thermal_zones[0]
+        for element in zone.outer_walls + zone.rooftops:
+            if element.name in names:
+                return [layer.thickness for layer in element.layer]
+        raise AssertionError(f"No TEASER element with a name in {list(names)}")
+
+    def test_layers_as_teaser(self):
+        for year, construction in self.CASES:
+            prj = Project()
+            prj.add_residential(name="ResidentialBuildingTabula", geometry_data="tabula_de_single_family_house",
+                                construction_data=construction, year_of_construction=year,
+                                number_of_floors=2, height_of_floors=2.5, net_leased_area=140)
+            building = prj.buildings[0]
+            params = {"id": 0, "id_teaser": 0, "year": year, "retrofit": 1, "building": "SFH"}
+            for model in ("5R1C", "7R2C"):
+                with self.subTest(year=year, construction=construction, model=model):
+                    env = thermal.get_envelope_class(model)(
+                        prj=prj, building_params=params, construction_data=construction,
+                        physics=PhysicsConfig().__dict__, design_building_data=BLDGS)
+                    np.testing.assert_allclose(env.d["opaque"]["wall"],
+                                               self.teaser_layers(building, building._outer_wall_names_1))
+                    np.testing.assert_allclose(env.d["opaque"]["roof"],
+                                               self.teaser_layers(building, building.roof_names_1))
+
+
 def validate(**row):
     """Validate a scenario with one building from VALID_ROW updated with row."""
     scenario = pd.DataFrame([{**VALID_ROW, **row}])

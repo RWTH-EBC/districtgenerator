@@ -567,6 +567,10 @@ class Envelope:
                             self.rho["opaque"][comp] = np.append(self.rho["opaque"][comp], material_prop[1])
                             self.Lambda["opaque"][comp] = np.append(self.Lambda["opaque"][comp], material_prop[2])
                             self.cp["opaque"][comp] = np.append(self.cp["opaque"][comp], material_prop[3] * 1000)
+                        # Age groups of TEASER can overlap (e.g. 2010); use the first match like TEASER itself
+                        break
+            else:
+                self._warn_missing_element(comp)
 
             comp = "roof"
             # ROOF: Materials and U-value
@@ -582,6 +586,9 @@ class Envelope:
                             self.rho["opaque"][comp] = np.append(self.rho["opaque"][comp], material_prop[1])
                             self.Lambda["opaque"][comp] = np.append(self.Lambda["opaque"][comp], material_prop[2])
                             self.cp["opaque"][comp] = np.append(self.cp["opaque"][comp], material_prop[3] * 1000)
+                        break
+            else:
+                self._warn_missing_element(comp)
 
             comp = "groundfloor"
             # FLOOR: Materials and U-value
@@ -597,6 +604,9 @@ class Envelope:
                             self.rho["opaque"][comp] = np.append(self.rho["opaque"][comp], material_prop[1])
                             self.Lambda["opaque"][comp] = np.append(self.Lambda["opaque"][comp], material_prop[2])
                             self.cp["opaque"][comp] = np.append(self.cp["opaque"][comp], material_prop[3] * 1000)
+                        break
+            else:
+                self._warn_missing_element(comp)
 
             comp = "intWall"
             # INTERNAL WALL: Materials and U-value
@@ -613,6 +623,9 @@ class Envelope:
                             self.rho["opaque"][comp] = np.append(self.rho["opaque"][comp], material_prop[1])
                             self.Lambda["opaque"][comp] = np.append(self.Lambda["opaque"][comp], material_prop[2])
                             self.cp["opaque"][comp] = np.append(self.cp["opaque"][comp], material_prop[3] * 1000)
+                        break
+            else:
+                self._warn_missing_element(comp)
 
             comp = "ceiling"
             # CEILING: Materials and U-value
@@ -629,6 +642,9 @@ class Envelope:
                             self.rho["opaque"][comp] = np.append(self.rho["opaque"][comp], material_prop[1])
                             self.Lambda["opaque"][comp] = np.append(self.Lambda["opaque"][comp], material_prop[2])
                             self.cp["opaque"][comp] = np.append(self.cp["opaque"][comp], material_prop[3] * 1000)
+                        break
+            else:
+                self._warn_missing_element(comp)
 
             comp = "intFloor"
             # INTERNAL FLOOR: Materials and U-value
@@ -645,6 +661,9 @@ class Envelope:
                             self.rho["opaque"][comp] = np.append(self.rho["opaque"][comp], material_prop[1])
                             self.Lambda["opaque"][comp] = np.append(self.Lambda["opaque"][comp], material_prop[2])
                             self.cp["opaque"][comp] = np.append(self.cp["opaque"][comp], material_prop[3] * 1000)
+                        break
+            else:
+                self._warn_missing_element(comp)
 
             comp = "window"
             # INTERNAL FLOOR: Materials and U-value
@@ -665,6 +684,9 @@ class Envelope:
                                                           material_prop[2])
                         self.cp["window"] = np.append(self.cp["window"],
                                                       material_prop[3] * 1000)
+                    break
+            else:
+                self._warn_missing_element(comp)
 
             for x in self.opaque:
                 self.d_iso["opaque"][x] = sum(self.d["opaque"][x])
@@ -701,6 +723,11 @@ class Envelope:
             self.U["opaque"]["groundfloor"] = prj.parameters["u_ug"]
             self.U["window"]  = prj.parameters["u_fen"]
             self.g_gl["window"] = prj.parameters["g_gl_fen"]
+
+    def _warn_missing_element(self, component):
+        """Log a warning if no TEASER element matches a component of the building."""
+        logger.warning("No TEASER element found for component '%s' of building %s (year %s, construction %s)",
+                       component, self.id, self.construction_year, self.component_construction_data)
 
     def loadAreas(self, prj):
         """

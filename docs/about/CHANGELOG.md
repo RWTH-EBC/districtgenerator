@@ -15,6 +15,9 @@
   component now raise the setpoint. New module `buildings/thermal/occupant_setpoint.py`
 - Fix: the share of indirectly heated rooms used the building type of the first building of the TEASER project
   (`prj.buildings[0]`) for all residential buildings; it now uses the type of each building
+- Fix (#181, changes results): where TEASER age groups overlap (retrofitted outer walls of single family houses
+  built in 2010, retrofitted roofs built in 2009), the 5R1C and 7R2C envelopes appended the layers of both TABULA
+  elements. They now take the first match like TEASER and log a warning if no element matches
 - Logging: all messages of the package use the `logging` module instead of `print()`; the package only adds a
   `NullHandler` and prints nothing unless logging is set up
 - New `districtgenerator.setup_logging(level, log_file)` for colored console output and a log file (by default
