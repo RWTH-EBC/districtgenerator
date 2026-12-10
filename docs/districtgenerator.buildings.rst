@@ -131,6 +131,14 @@ districtgenerator.buildings.typology.residential
    :undoc-members:
    :show-inheritance:
 
+districtgenerator.buildings.typology.retrofit_components
+--------------------------------------------------------
+
+.. automodule:: districtgenerator.buildings.typology.retrofit_components
+   :members:
+   :undoc-members:
+   :show-inheritance:
+
 districtgenerator.buildings.typology.sia2024
 --------------------------------------------
 

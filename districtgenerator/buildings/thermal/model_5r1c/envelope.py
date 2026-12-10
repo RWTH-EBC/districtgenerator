@@ -26,6 +26,9 @@ class Envelope:
         Building parameters like construction year, retrofit.
     construction_data : string
         Building type.
+    component_construction_data : dict, optional
+        TEASER construction data per envelope component (keys "wall", "window", "roof", "floor"), e.g. for a
+        partial retrofit. Missing components use `construction_data`.
 
     Attributes
     ----------
@@ -41,7 +44,8 @@ class Envelope:
         SFH: single family house; TH: terraced house; MFH: multifamily house; AP: apartment block.
     """
 
-    def __init__(self, prj, building_params, construction_data, physics, design_building_data, SIA2024 = None):
+    def __init__(self, prj, building_params, construction_data, physics, design_building_data, SIA2024 = None,
+                 component_construction_data=None):
         """
         Constructor of Envelope class.
 
@@ -67,6 +71,10 @@ class Envelope:
         self.id = building_params["id"]
         self.construction_year = building_params["year"]
         self.construction_data = construction_data
+        # Construction data per external component (differs from construction_data for a partial retrofit)
+        self.component_construction_data = {component: construction_data
+                                            for component in ("wall", "window", "roof", "floor")}
+        self.component_construction_data.update(component_construction_data or {})
         self.physics = physics
         self.design_building_data = design_building_data
         self.retrofit = building_params["retrofit"]
@@ -320,7 +328,9 @@ class Envelope:
             for name, elem in element_bind.items():
                 if "OuterWall" in name:
                     if elem["building_age_group"][0] <= self.construction_year <= \
-                            elem["building_age_group"][1] and elem["construction_data"] == self.construction_data + "_1_" + self.usage_short:
+                            elem["building_age_group"][1] and \
+                            elem["construction_data"] == self.component_construction_data["wall"] \
+                            + "_1_" + self.usage_short:
 
                         for lay in elem["layer"].items():
                             self.d["opaque"][comp] = np.append(self.d["opaque"][comp], lay[1]["thickness"])
@@ -335,7 +345,7 @@ class Envelope:
                 if "Rooftop" in name:
                     if elem["building_age_group"][0] <= self.construction_year <= \
                             elem["building_age_group"][1] and \
-                            elem["construction_data"] == self.construction_data \
+                            elem["construction_data"] == self.component_construction_data["roof"] \
                             + "_1_" + self.usage_short:
                         for lay in elem["layer"].items():
                             self.d["opaque"][comp] = np.append(self.d["opaque"][comp],
@@ -355,7 +365,7 @@ class Envelope:
                 if "GroundFloor" in name:
                     if elem["building_age_group"][0] <= self.construction_year <= \
                             elem["building_age_group"][1] and \
-                            elem["construction_data"] == self.construction_data \
+                            elem["construction_data"] == self.component_construction_data["floor"] \
                             + "_1_" + self.usage_short:
                         for lay in elem["layer"].items():
                             self.d["opaque"][comp] = np.append(self.d["opaque"][comp],
@@ -437,7 +447,7 @@ class Envelope:
                 if "Window" in name:
                     if elem["building_age_group"][0] <= self.construction_year <= \
                             elem["building_age_group"][1] and \
-                            elem["construction_data"] == self.construction_data \
+                            elem["construction_data"] == self.component_construction_data["window"] \
                             + "_1_" + self.usage_short:
                         self.g_gl["window"] = elem["g_value"]
                         for lay in elem["layer"].items():

@@ -11,13 +11,17 @@ from numbers import Real
 
 import pandas as pd
 
+from districtgenerator.buildings.typology.retrofit_components import COMPONENT_COLUMNS, PARTIAL_COLUMN
 from districtgenerator.energy_systems.technologies import HEATING_CONCEPTS, get_heating_candidates
 
 logger = logging.getLogger(__name__)
 
 REQUIRED_COLUMNS = ("id", "building", "year", "retrofit", "construction_type", "night_setback", "area", "heater",
                     "cooling", "EV", "f_TES", "f_BAT", "f_PV1", "f_PV2", "f_STC", "gamma_PV", "ev_charging")
-OPTIONAL_COLUMNS = ("dhw_heater", "cooler", "position", "mean_drawoff_dhw", "fixed_floors")
+# Retrofit level per envelope component and random partial retrofit (residential buildings only)
+COMPONENT_RETROFIT_COLUMNS = tuple(COMPONENT_COLUMNS.values())
+OPTIONAL_COLUMNS = ("dhw_heater", "cooler", "position", "mean_drawoff_dhw", "fixed_floors") \
+    + COMPONENT_RETROFIT_COLUMNS + (PARTIAL_COLUMN,)
 
 RESIDENTIAL_TYPES = ("SFH", "TH", "MFH", "AB")
 # Single heater values besides HEATING_CONCEPTS: district heating (DH) and local heat network (heat_grid)
@@ -108,6 +112,34 @@ def _check_heater(value):
     return None
 
 
+def _check_component_retrofit(features, error):
+    """
+    Check the combination of the component retrofit columns with building type and retrofit level.
+
+    The single values are checked with the other choices. Component levels and ``partial_retrofit = 1`` need a
+    residential building (or a mixed building with a residential part). ``partial_retrofit = 1`` needs
+    ``retrofit = 0`` and excludes the component columns.
+    """
+    given = [column for column in COMPONENT_RETROFIT_COLUMNS
+             if column in features.index and not _is_missing(features[column])]
+    partial = _as_number(features.get(PARTIAL_COLUMN)) == 1
+    if not given and not partial:
+        return
+
+    parts = [part.strip() for part in str(features.get("building", "")).split("+")]
+    if not any(part in RESIDENTIAL_TYPES for part in parts):
+        for column in given + ([PARTIAL_COLUMN] if partial else []):
+            error(column, features[column], f"only for residential buildings ({', '.join(RESIDENTIAL_TYPES)}) "
+                                            f"or mixed buildings with a residential part")
+        return
+
+    if partial:
+        if _as_number(features.get("retrofit")) != 0:
+            error(PARTIAL_COLUMN, features[PARTIAL_COLUMN], "partial_retrofit = 1 only with retrofit = 0")
+        for column in given:
+            error(column, features[column], "empty if partial_retrofit = 1 (the components are drawn)")
+
+
 def validate_scenario(scenario, building_types, retrofit_levels, construction_types, scenario_name="scenario"):
     """
     Check the scenario file of a district before buildings and demands are generated.
@@ -158,6 +190,8 @@ def validate_scenario(scenario, building_types, retrofit_levels, construction_ty
         "construction_type": list(construction_types),
         "night_setback": list(SWITCHES),
         "cooling": list(SWITCHES),
+        PARTIAL_COLUMN: list(SWITCHES),
+        **{column: list(retrofit_levels) for column in COMPONENT_RETROFIT_COLUMNS},
     }
 
     for position, (_, features) in enumerate(scenario.iterrows()):
@@ -215,6 +249,8 @@ def validate_scenario(scenario, building_types, retrofit_levels, construction_ty
                 error("gamma_PV", value, "an azimuth angle in degrees (0 = south, east negative, west positive)")
             else:
                 warn_if_implausible("gamma_PV", value, number)
+
+        _check_component_retrofit(features, error)
 
         f_pv1, f_pv2 = _as_number(features.get("f_PV1")), _as_number(features.get("f_PV2"))
         if f_pv1 is not None and f_pv2 is not None and 0 <= f_pv1 <= 1 and 0 <= f_pv2 <= 1 and f_pv1 + f_pv2 > 1:

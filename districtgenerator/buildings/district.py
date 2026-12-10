@@ -12,7 +12,7 @@ from teaser.project import Project
 
 from districtgenerator.buildings import thermal
 from districtgenerator.buildings.profiles.users import Users
-from districtgenerator.buildings.typology import mixed_use, non_residential, residential
+from districtgenerator.buildings.typology import mixed_use, non_residential, residential, retrofit_components
 from districtgenerator.buildings.scenario_validation import validate_scenario
 from districtgenerator.settings.defaults import DesignBuildingConfig
 from districtgenerator.utilities.randomness import building_seed, seeded_random_state
@@ -190,6 +190,14 @@ def generate_buildings(data):
             construction_data = residential.add_residential_building(prj, building, building_type, bldgs,
                                                                      building_random)
 
+            # retrofit level per envelope component (partial retrofit); stored in the building features
+            retrofit_seed = building_seed(data.random_seed, building["buildingFeatures"], "retrofit")
+            retrofit_random = rd if retrofit_seed is None else rd.Random(retrofit_seed)
+            levels = retrofit_components.resolve_component_levels(building["buildingFeatures"], retrofit_random)
+            for component, level in levels.items():
+                building["buildingFeatures"][retrofit_components.COMPONENT_COLUMNS[component]] = level
+            component_construction_data = retrofit_components.component_construction_data(levels, bldgs)
+
             # %% create envelope object based on choosen building thermal model and
             # containing all physical data of the envelope
             building["thermal_model"] = data.design_building_data["thermal_model_type"]
@@ -200,7 +208,8 @@ def generate_buildings(data):
                                             construction_data=construction_data,
                                             physics=data.physics,
                                             design_building_data=data.design_building_data,
-                                            SIA2024=data.SIA2024)
+                                            SIA2024=data.SIA2024,
+                                            component_construction_data=component_construction_data)
             if hasattr(building["envelope"], "compute_heating_curve"):
                 building["envelope"].compute_heating_curve(
                     data.site, mode="unclustered"
