@@ -22,7 +22,7 @@ als eigenstaendige BESTANDSMODULE erforderlich.
 from __future__ import annotations
 from types import SimpleNamespace as _DetNamespace
 
-# ===========================================================================
+# ===================F========================================================
 # Originalbaustein: industrie_deterministisch_physik.py
 # ===========================================================================
 def _init_physik():
@@ -908,7 +908,11 @@ def _init_mehrquellen():
         ))
 
 
-    def _make(inp,idx,excluded,included,factor,wp_source,technical):
+    def _make(inp,idx,excluded,included,factor,wp_source,technical,*,origin='wp_screen'):
+        if origin not in ('direct_hx', 'wp_screen'):
+            raise ValueError(f'DET-MULTI: unbekannter Varianten-Ursprung {origin!r}')
+        if origin == 'direct_hx' and wp_source != -1:
+            raise ValueError('DET-MULTI: direkte HX-Auslegung darf keine WP-Quelle vorgeben')
         S,n=inp.source_kW.shape
         k=float(np.max(np.minimum(technical,factor*np.asarray(inp.demand_kW))))
         if k<=TOL:
@@ -976,9 +980,14 @@ def _init_mehrquellen():
         if wppeak<=TOL:kind='none'
         else:kind='dual' if inp.dual_enabled else 'normal'
         source=-1 if kind=='none' else wp_source
-        name=(f'MC_ex{idx}_'+('direct' if kind=='none' else
-              ('air' if wp_source<0 else f'wpS{wp_source}'))+
-              f'_{int(round(factor*100))}')
+        if origin == 'direct_hx':
+            mode = 'direct' if kind == 'none' else 'directscreen_air'
+        elif wp_source < 0:
+            mode = 'direct_airref' if kind == 'none' else 'air'
+        else:
+            mode = f'wpS{wp_source}'
+
+        name = f'MC_ex{idx}_{mode}_{int(round(factor*100))}'
         return base.Variant(
             id=name,family='multi_source_cascade',source_id=source,factor=float(factor),
             heat_cap_kW=k,hx_area_m2=float(area.sum()),wp_cap_kW=wppeak,
@@ -1032,7 +1041,8 @@ def _init_mehrquellen():
                     else:hi=mid
                 direct_technical[t]=lo if lo>1e-5 else 0.
             for factor in base.SIZE_FACTORS:
-                v=_make(inp,idx,excluded,included,factor,-1,direct_technical)
+                v=_make(inp,idx,excluded,included,factor,-1,direct_technical,
+                        origin='direct_hx')
                 if v is not None: variants.append(v)
             if not inp.hp_allowed:continue
             # Industriegebundene Screening-Huelle NUR aus Stunden/Quellen mit
@@ -1051,7 +1061,8 @@ def _init_mehrquellen():
                                inp.dual_enabled,peak_bound) for t in range(n)])
                 technical=np.minimum(linked,thermal_limit)
                 for factor in base.SIZE_FACTORS:
-                    v=_make(inp,idx,excluded,included,factor,fixed_source,technical)
+                    v=_make(inp,idx,excluded,included,factor,fixed_source,technical,
+                            origin='wp_screen')
                     if v is not None: variants.append(v)
         return variants
     return _DetNamespace(**locals())
