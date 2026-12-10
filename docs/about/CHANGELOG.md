@@ -2,6 +2,31 @@
 
 ## Unreleased
 
+- Partial retrofit of residential buildings (#181): optional scenario columns `retrofit_wall`, `retrofit_window`,
+  `retrofit_roof` and `retrofit_floor` set the retrofit level of one envelope component; `partial_retrofit = 1` draws
+  one to three retrofitted components according to IWU (2018), Tables 63 and 64, reproducible with `RANDOM_SEED`.
+  The 5R1C and 7R2C envelopes take the TABULA construction of each component (new argument
+  `component_construction_data`); the resolved levels are stored in `buildingFeatures`. Scenarios without the new
+  columns give the same results as before
+- Heating setpoint of residential buildings from H'T (#181, changes results): the setpoint of the directly heated
+  rooms (18 to 22 °C) and the share of indirectly heated rooms follow the specific transmission heat loss H'T of the
+  whole envelope as proposed by UBA (2022), instead of the U-value of the outer wall. H'T includes the floor with
+  F_x = 0.8 (DIN/TS 18599-2, Table 6) and a thermal bridge surcharge of 0.05 W/(m²K). Partial retrofits of any
+  component now raise the setpoint. New module `buildings/thermal/occupant_setpoint.py`
+- Fix: the share of indirectly heated rooms used the building type of the first building of the TEASER project
+  (`prj.buildings[0]`) for all residential buildings; it now uses the type of each building
+- Fix (#181, changes results): where TEASER age groups overlap (retrofitted outer walls of single family houses
+  built in 2010, retrofitted roofs built in 2009), the 5R1C and 7R2C envelopes appended the layers of both TABULA
+  elements. They now take the first match like TEASER and log a warning if no element matches
+- 5R1C floor towards the ground (#181, changes results of the 5R1C model, including all non-residential
+  buildings): temperature correction factor
+  F_x = 0.8 (DIN/TS 18599-2, Table 6, footnote a) instead of 1. The former formula after ISO 13370 used identical
+  constants in numerator and denominator. The design heat load (DIN/TS 12831-1) and the 7R2C model are unchanged
+- Design heat load at the design indoor temperature (#181, changes results): `calcHeatLoad` (design, bivalent and
+  heat limit) uses `T_set_min` of the config (20 °C, DIN/TS 12831-1, Table 32) instead of the occupant setpoint;
+  the heat load of unrenovated residential buildings rises by about 10 %
+- Scenario files: spaces around the delimiters (e.g. columns aligned in an editor) and a UTF-8 BOM are ignored;
+  before, padded column names were not recognized
 - Logging: all messages of the package use the `logging` module instead of `print()`; the package only adds a
   `NullHandler` and prints nothing unless logging is set up
 - New `districtgenerator.setup_logging(level, log_file)` for colored console output and a log file (by default

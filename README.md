@@ -105,6 +105,12 @@ The minimal input data set was defined following the [TABULA archetype approach]
 - year: construction year (the calendar year in which the building was constructed, at least 1860)
 - construction_type: building thermal mass (0 = lightweight construction, 1 = medium construction, 2 = heavyweight construction)
 - retrofit: retrofit state according to TABULA (0: existing state, 1: usual refurbishment, 2: advanced refurbishment)
+- retrofit_wall, retrofit_window, retrofit_roof, retrofit_floor (optional, residential buildings only): retrofit state
+  of one envelope component (same values as retrofit). Empty or missing: the component gets the value of retrofit.
+- partial_retrofit (optional, residential buildings only): 1 = partially retrofitted building. One to three
+  components are drawn at random and get retrofit state 1, the others stay in the existing state (number of measures
+  and component preferences according to IWU, Datenerhebung Wohngebäudebestand 2016, Tables 63 and 64). Requires
+  retrofit = 0 and empty component columns. Set RANDOM_SEED for a repeatable draw.
 - area: reference floor area (given in square meters, > 0)
 - night_setback: night temperature setback (0 = no night setback, 1 = with night setback)
 - heater: selected heat generator type (HP = heat pump, GHP/BHP/H2HP/OHP = hybrid heat pump with gas/biomass/hydrogen/oil
