@@ -18,7 +18,8 @@
 - Fix (#181, changes results): where TEASER age groups overlap (retrofitted outer walls of single family houses
   built in 2010, retrofitted roofs built in 2009), the 5R1C and 7R2C envelopes appended the layers of both TABULA
   elements. They now take the first match like TEASER and log a warning if no element matches
-- 5R1C floor towards the ground (#181, changes results of the 5R1C model): temperature correction factor
+- 5R1C floor towards the ground (#181, changes results of the 5R1C model, including all non-residential
+  buildings): temperature correction factor
   F_x = 0.8 (DIN/TS 18599-2, Table 6, footnote a) instead of 1. The former formula after ISO 13370 used identical
   constants in numerator and denominator. The design heat load (DIN/TS 12831-1) and the 7R2C model are unchanged
 - Design heat load at the design indoor temperature (#181, changes results): `calcHeatLoad` (design, bivalent and
