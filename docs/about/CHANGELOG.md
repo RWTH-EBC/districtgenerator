@@ -25,6 +25,8 @@
 - Design heat load at the design indoor temperature (#181, changes results): `calcHeatLoad` (design, bivalent and
   heat limit) uses `T_set_min` of the config (20 °C, DIN/TS 12831-1, Table 32) instead of the occupant setpoint;
   the heat load of unrenovated residential buildings rises by about 10 %
+- Scenario files: spaces around the delimiters (e.g. columns aligned in an editor) and a UTF-8 BOM are ignored;
+  before, padded column names were not recognized
 - Logging: all messages of the package use the `logging` module instead of `print()`; the package only adds a
   `NullHandler` and prints nothing unless logging is set up
 - New `districtgenerator.setup_logging(level, log_file)` for colored console output and a log file (by default

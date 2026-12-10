@@ -3,8 +3,10 @@ The buildings of a district: scenario file, initialization and creation of build
 """
 import logging
 import datetime
+import io
 import os
 import random as rd
+import re
 
 import numpy as np
 import pandas as pd
@@ -18,6 +20,8 @@ from districtgenerator.settings.defaults import DesignBuildingConfig
 from districtgenerator.utilities.randomness import building_seed, seeded_random_state
 
 logger = logging.getLogger(__name__)
+
+SPACES_AROUND_DELIMITER = re.compile(r"[ \t]*;[ \t]*")
 
 
 def parse_position(val):
@@ -81,8 +85,14 @@ def load_scenario(scenario_file_path, scenario_name, design_building_data=None):
         If the scenario file contains invalid values (see ``scenario_validation.validate_scenario``).
     """
     # %% load scenario file with building information
-    scenario = (pd.read_csv(os.path.join(scenario_file_path, f"{scenario_name}.csv"), delimiter=";",
-                                 converters={"position": parse_position}).set_index("id", drop=False))
+    with open(os.path.join(scenario_file_path, f"{scenario_name}.csv"), encoding="utf-8-sig") as file:
+        text = file.read()
+    # Spaces around the delimiters (e.g. columns aligned by hand or by an editor) are removed; files without such
+    # spaces are read unchanged. Spaces inside a value, e.g. in "(12.3, 45.6)", are kept.
+    text = SPACES_AROUND_DELIMITER.sub(";", text)
+    text = "\n".join(line.strip(" \t") for line in text.splitlines())
+    scenario = (pd.read_csv(io.StringIO(text), delimiter=";",
+                            converters={"position": parse_position}).set_index("id", drop=False))
 
     # Determine for each building if a dhw_heater is set
     if "dhw_heater" not in scenario.columns:
