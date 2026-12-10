@@ -15,6 +15,7 @@ import numpy as np
 from teaser.project import Project
 from districtgenerator.buildings.typology.non_residential import GenericNonResidential, NonResidential
 import logging
+from districtgenerator.buildings.thermal import occupant_setpoint
 from districtgenerator.buildings.thermal.vdi6007_common import impedence_parallel, long_wave_radiation, tri2star
 
 logger = logging.getLogger(__name__)
@@ -280,6 +281,8 @@ class Envelope:
         self.loadParams()
         self.loadComponentProperties(prj)
         self.loadAreas(prj)
+        if self.is_residential:
+            self.adjustSetpointToEnvelope()
         self.build_surface_list()
         self.setup_ventilation()
 
@@ -306,6 +309,33 @@ class Envelope:
         self.ventilationRate = self.design_building_data["ventilation_rate"]
         self.T_bivalent = self.design_building_data["T_bivalent"]
         self.T_heatlimit = self.design_building_data["T_heatlimit"]
+
+    def adjustSetpointToEnvelope(self):
+        """
+        Adjust the heating setpoint of a residential building to the thermal quality of its envelope.
+
+        Occupants of poorly insulated buildings heat to lower temperatures and heat fewer rooms directly
+        (Umweltbundesamt 2022, chapter 4). The setpoint follows from the specific transmission heat loss H'T of the
+        whole envelope (wall, roof, floor, window; floor with F_x), see `occupant_setpoint`.
+
+        Sets T_set_min, T_set_min_night, H_T_spec and partially_heated_portion (share of indirectly heated rooms).
+
+        Returns
+        -------
+        None.
+        """
+        areas = {"wall": self.A["opaque"]["walls"], "roof": self.A["opaque"]["roof"],
+                 "floor": self.A["opaque"]["groundfloor"], "window": self.A["window"]["sum"]}
+        u_values = {"wall": self.U["opaque"]["wall"], "roof": self.U["opaque"]["roof"],
+                    "floor": self.U["opaque"]["groundfloor"], "window": self.U["window"]}
+        self.H_T_spec = occupant_setpoint.specific_transmission_loss(
+            areas, u_values, f_x={"floor": occupant_setpoint.F_X_GROUND})
+        setpoint = occupant_setpoint.occupant_setpoint(self.H_T_spec, self.usage_short)
+        self.partially_heated_portion = setpoint["indirectly_heated_share"]
+        self.T_set_min = setpoint["T_set_min"]
+        self.T_set_min_night = setpoint["T_set_min_night"]
+        logger.debug("Building %s: H'T = %.3f W/(m²K), heating setpoint %.2f °C (night %.2f °C)",
+                     self.id, self.H_T_spec, self.T_set_min, self.T_set_min_night)
 
     def setup_ventilation(self):
         """
@@ -663,43 +693,6 @@ class Envelope:
                                                 + sum(self.d["window"]
                                                       / self.Lambda["window"])
                                                 + self.R_se["window"])))
-
-            # Adjust the heating set temperature to account for the occupant behavior
-            # This is done to account for:
-            # - The tendency in poorly insulated buildings (high U-values) for occupants to set lower temperatures to avoid high energy bills,
-            # - And the trend in well-insulated modern buildings (low U-values) to maintain higher temperatures for comfort, as the energy demand increase is relatively small,
-            # - Only some parts of the building are heated directly, the rest are adjacent rooms which are heated indirectly to 15°C (assumption).
-            # Source:
-            # Umweltbundesamt (2022). *Realitätsnahe Berechnung des Energiebedarfs – Ad-hoc Papier*. 8. July 2022.
-            # Authors: Bernhard von Manteuffel, Markus Offermann (Guidehouse)
-
-            # Adjust the heating set temperature based on the level of insulation of the building, as mentioned in the first two points:
-            if self.U["opaque"]["wall"] > 1:
-                self.T_set_min = 18
-            elif self.U["opaque"]["wall"] < 0.3:
-                self.T_set_min = 22
-            else:
-                self.T_set_min = -5.7143 * self.U["opaque"]["wall"] + 23.714
-
-            # Adjust the heating set temperature based on the area of the heated portion of the building, as mentioned in the third point:
-            if self.U["opaque"]["wall"] > 1:
-                if prj.buildings[0].type_of_building in {"SingleFamilyHouse", "TerracedHouse"}:
-                    self.partially_heated_portion = 0.4
-                elif prj.buildings[0].type_of_building in {"MultiFamilyHouse", "ApartmentBlock"}:
-                    self.partially_heated_portion = 0.3
-            elif self.U["opaque"]["wall"] < 0.3:
-                if prj.buildings[0].type_of_building in {"SingleFamilyHouse", "TerracedHouse"}:
-                    self.partially_heated_portion = 0.15
-                elif prj.buildings[0].type_of_building in {"MultiFamilyHouse", "ApartmentBlock"}:
-                    self.partially_heated_portion = 0.10
-            else:
-                if prj.buildings[0].type_of_building in {"SingleFamilyHouse", "TerracedHouse"}:
-                    self.partially_heated_portion = 0.35714 * self.U["opaque"]["wall"] + 0.042857
-                elif prj.buildings[0].type_of_building in {"MultiFamilyHouse", "ApartmentBlock"}:
-                    self.partially_heated_portion = 0.28571 * self.U["opaque"]["wall"] + 0.014286
-            self.T_set_min = 15 * self.partially_heated_portion + self.T_set_min * (1 - self.partially_heated_portion)
-            self.T_set_min_night = self.T_set_min - 3 # Source: Umweltbundesamt (2022). *Realitätsnahe Berechnung des Energiebedarfs – Ad-hoc Papier*.
-
 
         elif isinstance(prj, NonResidential):
             # Accessing u-values from Non-Residential typology
@@ -1251,7 +1244,7 @@ class Envelope:
             H_envelope_air, H_total in W/K
         """
         # Thermal bridge surcharge for opaque components (categroy A) [table 2, DIN/TS 12831-1]
-        U_TB = 0.05  # [W/m²K]
+        U_TB = occupant_setpoint.U_THERMAL_BRIDGE  # [W/m²K]
 
         H = {}
         H["walls"] = self.A["opaque"]["walls"] * (self.U["opaque"]["wall"] + U_TB)

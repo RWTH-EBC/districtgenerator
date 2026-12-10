@@ -99,6 +99,14 @@ districtgenerator.buildings.thermal.model_four_elements.simulation
    :undoc-members:
    :show-inheritance:
 
+districtgenerator.buildings.thermal.occupant_setpoint
+-----------------------------------------------------
+
+.. automodule:: districtgenerator.buildings.thermal.occupant_setpoint
+   :members:
+   :undoc-members:
+   :show-inheritance:
+
 districtgenerator.buildings.thermal.vdi6007_common
 --------------------------------------------------
 
