@@ -11,6 +11,8 @@ import random
 import time
 import math
 import warnings
+from pathlib import Path
+from typing import TYPE_CHECKING
 import numpy as np
 import openpyxl
 import pandas as pd
@@ -29,6 +31,16 @@ from .non_residential import NonResidential
 import districtgenerator.functions.SIA as SIA
 import districtgenerator.functions.clustering_medoid as cm
 from districtgenerator.functions import opti_central
+from districtgenerator.functions.e8_buildings_checkpoint import (
+    capture_design_loads, capture_user, restore_design_loads, restore_user, run_buildings,
+)
+from districtgenerator.functions.e8_checkpoint import file_digest
+from districtgenerator.functions.e8_decentral_checkpoint import run_decentral_design
+from districtgenerator.functions.e8_demands_checkpoint import run_loaded_demands
+from districtgenerator.functions.e8_environment_checkpoint import run_environment
+from districtgenerator.functions.e8_industry_checkpoint import run_industrial_network
+from districtgenerator.functions.e8_kpi_checkpoint import run_kpis
+from districtgenerator.functions.e8_network_checkpoint import run_hydraulics, run_road_topology
 import districtgenerator.functions.heating_network_simple as heating_network_simple
 from districtgenerator.functions.heating_network_2leiter import network_2leiter_simple
 from districtgenerator.functions.heating_network_5g import network_5G
@@ -38,6 +50,10 @@ from districtgenerator.functions.heating_network_simple import calculate_soil_te
 from districtgenerator.data_handling.config import GlobalConfig, load_global_config, LocationConfig, TimeConfig, DesignBuildingConfig, EcoConfig, PhysicsConfig, EHDOConfig, PyomoConfig, HeatGridConfig, CalendarConfig, CentralDeviceConfig, DecentralDeviceConfig, ReportConfig
 from districtgenerator.functions.heating_network_2leiter_industrie import network_2leiter_industrie, plot_industry_network_after_optimization
 from districtgenerator.functions import industrie_optimierung_bridge as industrie_opt
+
+if TYPE_CHECKING:
+    from districtgenerator.functions.e8_checkpoint import E8CheckpointStore
+
 
 class Datahandler:
     """
@@ -63,6 +79,8 @@ class Datahandler:
     filePath:
         File path.
     """
+
+    _e8_checkpoint_store: "E8CheckpointStore | None"
 
     def __init__(self,
                  scenario_name = None,
@@ -386,15 +404,24 @@ class Datahandler:
             self.initial_day = 6 # Sunday
 
 
+        store = getattr(self, "_e8_checkpoint_store", None)
+        postcode = Path(self.filePath) / "plz_geocoord_matched.xlsx"
+        postcode_digest = file_digest(postcode) if store is not None and postcode.is_file() else None
         self.select_plz_data()
-        # load weather data
-        # select the correct file depending on the TRY weather station location
-        weatherData = np.loadtxt(os.path.join(self.filePath, "weather", "TRY_" + self.site["TRYYear"][-4:] + "_" + self.site["TRYType"])
-            + "/"
-            + self.site["TRYYear"] + "_"
-            + str(self.site["Location"]) + "_" + str(self.site["TRYType"])
-            + ".dat",
-            skiprows=first_row - 1)
+        year, kind = self.site["TRYYear"], self.site["TRYType"]
+        weather_path = Path(self.filePath) / "weather" / f"TRY_{year[-4:]}_{kind}" / (
+            f"{year}_{self.site['Location']}_{kind}.dat"
+        )
+        global sun
+        sun = Sun(filePath=self.filePath)
+        if postcode_digest is None or file_digest(postcode) != postcode_digest:
+            self._calculate_environment(weather_path, first_row)
+        else:
+            run_environment(self, weather_path, postcode_digest,
+                            lambda: self._calculate_environment(weather_path, first_row))
+
+    def _calculate_environment(self, weather_path, first_row):
+        weatherData = np.loadtxt(weather_path, skiprows=first_row - 1)
 
         """
         # Use this function to load old TRY-weather data
@@ -483,8 +510,6 @@ class Datahandler:
             self.site["T_design_cooling"] = t_mean + amplitude
 
         # Calculate solar irradiance per surface direction - S, W, N, E, Roof represented by angles gamma and beta
-        global sun
-        sun = Sun(filePath=self.filePath)
         self.site["SunRad"] = sun.getSolarGains(initialTime=0,
                                         timeDiscretization=self.time["timeResolution"],
                                         timeSteps=self.time["timeSteps"],
@@ -921,7 +946,7 @@ class Datahandler:
             return (350, 540) # Source: TABULA German Building Typology
         else: raise ValueError(f"Unknown building type for residential floor area estimation according to TABULA: {building_type}")
 
-    def generateBuildings(self):
+    def generateBuildings(self, *, realization=None, realization_sink=None):
         """
         Load building envelope and user data.
 
@@ -940,6 +965,9 @@ class Datahandler:
         prj.name = self.scenario_name
 
         for building in self.district:
+            name = building["unique_name"]
+            saved = realization[name] if realization is not None else None
+
 
             # convert short names into designation needed for TEASER
             building_type = bldgs["buildings_long"][bldgs["buildings_short"].index(building["buildingFeatures"]["building"])]
@@ -963,7 +991,9 @@ class Datahandler:
                 #   by the selected single-floor area.
 
                 # Check if floors are already fixed those are used (from mixed building splitting)
-                if "fixed_floors" in building["buildingFeatures"]:
+                if saved is not None:
+                    number_of_floors = saved["floors"]
+                elif "fixed_floors" in building["buildingFeatures"]:
                     number_of_floors = building["buildingFeatures"]["fixed_floors"]
                 elif building_type == "single_family_house":
                     one_floor_area = rd.randint(*self._get_one_floor_area_range_res(building_type))
@@ -1083,25 +1113,41 @@ class Datahandler:
 
             # %% create user object
             # containing number occupants, electricity demand,...
-            building["user"] = Users(building=building["buildingFeatures"]["building"],
-                                     area=building["buildingFeatures"]["area"],
-                                     year_of_construction=building["buildingFeatures"]["year"],
-                                     retrofit=building["buildingFeatures"]["retrofit"],
-                                     SIA2024=self.SIA2024)
+            if saved is not None:
+                building["user"] = restore_user(saved["user"], self.SIA2024)
+            else:
+                building["user"] = Users(building=building["buildingFeatures"]["building"],
+                                         area=building["buildingFeatures"]["area"],
+                                         year_of_construction=building["buildingFeatures"]["year"],
+                                         retrofit=building["buildingFeatures"]["retrofit"],
+                                         SIA2024=self.SIA2024)
 
-            night_setback = building["buildingFeatures"]["night_setback"]
-            # %% calculate design heat loads
-            # at norm outside temperature
-            building["envelope"].heatload = building["envelope"].calcHeatLoad(site=self.site, method="design", night_setback = night_setback)
-            # at bivalent temperature
-            building["envelope"].bivalent = building["envelope"].calcHeatLoad(site=self.site, method="bivalent", night_setback = night_setback)
-            # at heating limit temperature
-            building["envelope"].heatlimit = building["envelope"].calcHeatLoad(site=self.site, method="heatlimit", night_setback = night_setback)
-            # %% calculate design cooling load
-            building["envelope"].coolingload = building["envelope"].calcCoolingLoad(site=self.site, nb_occ=np.sum(building["user"].nb_occ))
+            if saved is not None:
+                restore_design_loads(building["envelope"], saved["loads"])
+            else:
+                night_setback = building["buildingFeatures"]["night_setback"]
+                # %% calculate design heat loads
+                # at norm outside temperature
+                building["envelope"].heatload = building["envelope"].calcHeatLoad(site=self.site, method="design", night_setback = night_setback)
+                # at bivalent temperature
+                building["envelope"].bivalent = building["envelope"].calcHeatLoad(site=self.site, method="bivalent", night_setback = night_setback)
+                # at heating limit temperature
+                building["envelope"].heatlimit = building["envelope"].calcHeatLoad(site=self.site, method="heatlimit", night_setback = night_setback)
+                # %% calculate design cooling load
+                building["envelope"].coolingload = building["envelope"].calcCoolingLoad(site=self.site, nb_occ=np.sum(building["user"].nb_occ))
 
             index = bldgs["buildings_short"].index(building["buildingFeatures"]["building"])
             building["buildingFeatures"]["mean_drawoff_dhw"] = bldgs["mean_drawoff_vol_per_day"][index]
+            if realization_sink is not None:
+                try:
+                    realization_sink[name] = {
+                        "floors": number_of_floors, "user": capture_user(building["user"]),
+                        "loads": capture_design_loads(building["envelope"]),
+                    }
+                except (TypeError, ValueError):
+                    # An unsupported realization keeps the ordinary scientific path.
+                    realization_sink[name] = None
+
 
     def generateDemands(self, calcUserProfiles=True, saveUserProfiles=True, max_threads=8, gen_cars=True):
         use_multiprocessing = True #todo: False while debugging
@@ -1299,9 +1345,16 @@ class Datahandler:
         None.
         """
         self.generateEnvironment()
-        self.initializeBuildings()
-        self.generateBuildings()
-        self.generateDemands(calcUserProfiles, saveUserProfiles, gen_cars=gen_cars)
+        building_record = None
+        if getattr(self, "_e8_checkpoint_store", None) is None:
+            self.initializeBuildings()
+            self.generateBuildings()
+        else:
+            building_record = run_buildings(self)
+        if building_record is not None and not calcUserProfiles and not saveUserProfiles:
+            run_loaded_demands(self, building_record, gen_cars=gen_cars)
+        else:
+            self.generateDemands(calcUserProfiles, saveUserProfiles, gen_cars=gen_cars)
         self.designDecentralDevices(saveGenerationProfiles=True)
 
         # Check if district uses central energy supply (heat grid)
@@ -1326,10 +1379,13 @@ class Datahandler:
                 self.finalizeClusterProfiles()
             else:
                 print("Generating and optimizing heating network...")
-                self.generateNetwork(topology_option)
+                if (getattr(self, "_e8_checkpoint_store", None) is not None
+                        and topology_option == "road" and "district_parameters" in self.site):
+                    run_road_topology(self, lambda: self.generateNetwork(topology_option))
+                else:
+                    self.generateNetwork(topology_option)
                 self.prepareClusteringInputs()
-                self.run_heatingnetwork()
-                self.finalize_heat_grid_dhw_capacities()
+                run_industrial_network(self, self._design_and_finalize_network)
                 self.designCentralDevices(saveGenerationProfiles=True)
                 self.finalizeClusterProfiles()
         else:
@@ -1337,6 +1393,10 @@ class Datahandler:
             self.centralDevices = {}
             self.prepareClusteringInputs()
 
+
+    def _design_and_finalize_network(self):
+        self.run_heatingnetwork()
+        self.finalize_heat_grid_dhw_capacities()
 
     def finalize_heat_grid_dhw_capacities(self):
         #New Method to prevent oversizing the decentral capacities, as boosting requires just a partial of the full designload
@@ -1653,7 +1713,32 @@ class Datahandler:
         None.
         """
 
+        # Pre-cluster for the optimization of the decentral heating system
+        def is_opt_like(v):
+            s = str(v or "").strip().lower()
+            return (
+                    s in ("opt", "opt_geg", "opt_custom")
+                    or ("," in s)
+                    or s.startswith(("opt:", "opt[", "opt(", "opt{"))
+                    or (s.startswith("[") and s.endswith("]"))
+                    or (s.startswith("(") and s.endswith(")"))
+                    or (s.startswith("{") and s.endswith("}"))
+            )
+        any_opt = any(is_opt_like(b["buildingFeatures"].get("heater", "")) for b in self.district)
+
+
+        def calculate():
+            self._design_decentral_devices(saveGenerationProfiles, any_opt)
+
+        if getattr(self, "_e8_checkpoint_store", None) is not None and not any_opt:
+            run_decentral_design(self, calculate, saveGenerationProfiles)
+        else:
+            calculate()
+
+    def _design_decentral_devices(self, saveGenerationProfiles, any_opt):
         dt_s = self.time["timeResolution"]
+
+        generation_path = os.path.join(self.resultPath, "generation")
 
         for building in self.district:
 
@@ -1671,18 +1756,6 @@ class Datahandler:
                                         usageFactorPV2=building["buildingFeatures"]["f_PV2"],
                                         usageFactorSTC=building["buildingFeatures"]["f_STC"])
 
-        # Pre-cluster for the optimization of the decentral heating system
-        def is_opt_like(v):
-            s = str(v or "").strip().lower()
-            return (
-                    s in ("opt", "opt_geg", "opt_custom")
-                    or ("," in s)
-                    or s.startswith(("opt:", "opt[", "opt(", "opt{"))
-                    or (s.startswith("[") and s.endswith("]"))
-                    or (s.startswith("(") and s.endswith(")"))
-                    or (s.startswith("{") and s.endswith("}"))
-            )
-        any_opt = any(is_opt_like(b["buildingFeatures"].get("heater", "")) for b in self.district)
 
         if any_opt:
             self.clusterProfiles(centralEnergySupply=False)
@@ -1698,28 +1771,32 @@ class Datahandler:
             building["cluster_meta"] = self.cluster_meta
 
             # create building energy system object (may choose heater if "opt")
-            building["bes_obj"] = BES(
-                physics=self.physics,
-                decentral_device_data=self.decentral_device_data,
-                design_building_data=self.design_building_data,
-                file_path=self.filePath,
-                eco_data=self.ecoData,
-                pyomo_config=self.pyomo_config,
-                central_device_data=self.central_device_data,
-                ehdo_model_data=self.params_ehdo_model
-            )
+            building["bes_obj"] = self._new_bes()
 
             # get capacities of all possible devices
             building["capacities"] = building["bes_obj"].designECS(building, self.site, dt_s=dt_s)
 
             # Optionally save PV/STC generation profiles
-            if saveGenerationProfiles == True:
-                np.savetxt(os.path.join(self.resultPath, "generation", f"decentralPV_{building['unique_name']}.csv"),
+            if saveGenerationProfiles:
+                os.makedirs(generation_path, exist_ok=True)
+                np.savetxt(os.path.join(generation_path, f"decentralPV_{building['unique_name']}.csv"),
                     building["generationPV"],
                     delimiter=",")
-                np.savetxt(os.path.join(self.resultPath, "generation", f"decentralSTC_{building['unique_name']}.csv"),
+                np.savetxt(os.path.join(generation_path, f"decentralSTC_{building['unique_name']}.csv"),
                     building["generationSTC"],
                     delimiter=",")
+
+    def _new_bes(self):
+        return BES(
+            physics=self.physics,
+            decentral_device_data=self.decentral_device_data,
+            design_building_data=self.design_building_data,
+            file_path=self.filePath,
+            eco_data=self.ecoData,
+            pyomo_config=self.pyomo_config,
+            central_device_data=self.central_device_data,
+            ehdo_model_data=self.params_ehdo_model
+        )
 
     def designCentralDevices(self, saveGenerationProfiles):
         """
@@ -1753,14 +1830,16 @@ class Datahandler:
         self.centralDevices["generation"]["Wind"] = self.centralDevices["capacities"]["WT_generation_uncl"]
 
         # optionally save generation profiles
-        if saveGenerationProfiles == True:
-            np.savetxt(os.path.join(self.resultPath, 'generation', 'centralPV.csv'),
+        if saveGenerationProfiles:
+            generation_path = os.path.join(self.resultPath, "generation")
+            os.makedirs(generation_path, exist_ok=True)
+            np.savetxt(os.path.join(generation_path, 'centralPV.csv'),
                        self.centralDevices["generation"]["PV"],
                        delimiter=',')
-            np.savetxt(os.path.join(self.resultPath, 'generation', 'centralSTC.csv'),
+            np.savetxt(os.path.join(generation_path, 'centralSTC.csv'),
                        self.centralDevices["generation"]["STC"],
                        delimiter=',')
-            np.savetxt(os.path.join(self.resultPath, 'generation', 'centralWind.csv'),
+            np.savetxt(os.path.join(generation_path, 'centralWind.csv'),
                        self.centralDevices["generation"]["Wind"],
                        delimiter=',')
 
@@ -1769,7 +1848,10 @@ class Datahandler:
         Prepare and cluster building-level demand and environmental data.
         """
         print("Preparing initial clustering (pre-optimization)...")
-        self.clusterProfiles(centralEnergySupply=False)
+        if getattr(self, "_e8_checkpoint_store", None) is None:
+            self.clusterProfiles(centralEnergySupply=False)
+        else:
+            self.clusterProfiles(centralEnergySupply=False, checkpoint_phase="initial")
 
     def finalizeClusterProfiles(self):
         """
@@ -1777,9 +1859,12 @@ class Datahandler:
         heating network losses after optimization.
         """
         print("Finalizing clustering (post-optimization)...")
-        self.clusterProfiles(centralEnergySupply=True)
+        if getattr(self, "_e8_checkpoint_store", None) is None:
+            self.clusterProfiles(centralEnergySupply=True)
+        else:
+            self.clusterProfiles(centralEnergySupply=True, checkpoint_phase="final")
 
-    def clusterProfiles(self, centralEnergySupply):
+    def clusterProfiles(self, centralEnergySupply, *, checkpoint_phase=None):
         """
         Perform time series aggregation for profiles by using the k-medoids clustering algorithm.
 
@@ -2020,12 +2105,15 @@ class Datahandler:
         scalings.append(False)
 
         # Perform clustering
+        store = getattr(self, "_e8_checkpoint_store", None)
+        checkpoint = {"checkpoint": (store, checkpoint_phase)} if store is not None and checkpoint_phase else {}
         (newProfiles, nc, y, z, transfProfiles) = cm.cluster(np.array(inputsClustering),
                                                              number_clusters=self.time["clusterNumber"],
                                                              len_cluster=int(initialArrayLenght),
                                                              weights=weights,
                                                              scalings=scalings,
-                                                             pyomo_config=self.pyomo_config)
+                                                             pyomo_config=self.pyomo_config,
+                                                             **checkpoint)
 
         # safe clustered profiles of all buildings
         for i in range(len(self.district)):
@@ -2223,7 +2311,8 @@ class Datahandler:
         self.resultsOptimization = {year: {} for year in simulated_years}
 
         # Remove all solution files from previous optimizations
-        opti_central.remove_previous_models_and_solutions() # For better visibility remove previous solution files
+        if getattr(self, "_e8_checkpoint_store", None) is None:
+            opti_central.remove_previous_models_and_solutions()
 
         # simulate all years
         start_time = time.time()
@@ -2242,15 +2331,6 @@ class Datahandler:
         end_time = time.time()
         print(f"\nOptimization of clusters for all simulated years completed in {end_time - start_time:.2f} seconds.")
 
-        for year, clusters in self.resultsOptimization.items():
-            for cluster, result in clusters.items():
-                eh_results = opti_central.get_profiles_eh(result, data=self)
-                eh_dir = os.path.join(self.resultPath, 'EnergyHub')
-                os.makedirs(eh_dir, exist_ok=True)
-                csv_filepath = os.path.join(eh_dir, f"{self.scenario_name}_eh_profiles_year_{year}_cluster_{cluster}.csv")
-                eh_results.to_csv(csv_filepath, index=False, sep=';', decimal='.')
-
-
         # Check which clusters were unsolvable
         failed_optimizations = []
         for year, clusters in self.resultsOptimization.items():
@@ -2266,9 +2346,17 @@ class Datahandler:
             error_message += "\nPlease check the corresponding 'errorfile_opti_central_*.txt' and '.ilp' files in the 'optimization_results' directory for further information."
             raise Exception(error_message)
 
+        for year, clusters in self.resultsOptimization.items():
+            for cluster, result in clusters.items():
+                eh_results = opti_central.get_profiles_eh(result, data=self)
+                eh_dir = os.path.join(self.resultPath, 'EnergyHub')
+                os.makedirs(eh_dir, exist_ok=True)
+                csv_filepath = os.path.join(eh_dir, f"{self.scenario_name}_eh_profiles_year_{year}_cluster_{cluster}.csv")
+                eh_results.to_csv(csv_filepath, index=False, sep=';', decimal='.')
+
         # Nur für 4G-Industrieszenarien: hydraulische Cluster-Nachauswertung.
         if getattr(self, "_industry_network_plot_param", None) is not None:
-            plot_industry_network_after_optimization(self)
+            run_hydraulics(self, plot_industry_network_after_optimization)
 
     def calculate_ecoData_per_cluster(self):
         ecoData = self.ecoData
@@ -2343,6 +2431,10 @@ class Datahandler:
         -------
         None.
         """
+
+        if getattr(self, "_e8_checkpoint_store", None) is not None:
+            run_kpis(self, KPIs)
+            return
 
         # initialize KPI class
         self.KPIs = KPIs(self)
@@ -2431,7 +2523,8 @@ class Datahandler:
         lines_info = jsonData["values"]["lines_info"]
         transformer_info = jsonData["values"]["energy_hub"]
 
-        run_pipeline_road(district_type, building_width, house_connection, buildings_info, lines_info, transformer_info)
+        output = {"output_directory": self.scenario_file_path} if getattr(self, "_e8_checkpoint_store", None) is not None else {}
+        run_pipeline_road(district_type, building_width, house_connection, buildings_info, lines_info, transformer_info, **output)
 
     def generateNetwork(self, topology_option):
         """
@@ -2502,7 +2595,14 @@ class Datahandler:
                 has_industrial_site = bool(scenario_data.get("values", {}).get("industrial_sites", []))
 
             if has_industrial_site:
-                _, param = network_2leiter_industrie(self, hp_eta_carnot=None, hp_max_output_kw=None,direct_approach_K=5.0)
+                industry_settings = self.heat_grid_data.get("industrial_mode_settings", {})
+                _, param = network_2leiter_industrie(
+                    self,
+                    hp_eta_carnot=None,
+                    hp_max_output_kw=None,
+                    direct_approach_K=5.0,
+                    **industry_settings,
+                )
                 industrie_opt.load_industry_bridge(self)
             else:
                 _, param = network_2leiter_simple(self)

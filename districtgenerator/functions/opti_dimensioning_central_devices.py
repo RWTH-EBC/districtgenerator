@@ -84,21 +84,51 @@ def run_optim(data, devs, param, dem, result_dict, *, _det_single=False):
                               lambda a, b, c, d, e: run_optim(a, b, c, d, e, _det_single=True))
     start_time = time.time()
     print("Starting Energy Hub Design Optimization...")
-    # build the model
-    model = pyo.ConcreteModel(name="Energy_Hub_Design_Optimization")
-    build_model(model=model, data=data, devs=devs, param=param, dem=dem)
+    reuse = (_det_single and
+             data.heat_grid_data.get('industrial_thermal_model') == 'deterministic' and
+             os.environ.get('WH1_DET_REUSE_MODEL','1') != '0')
+    if reuse:
+        from districtgenerator.functions import industrie_deterministisch as det
+        ind = getattr(data,'industry_optimization',None)
+        if not isinstance(ind,dict):
+            raise RuntimeError('WH1-DET V8: keine Industrie-Bridge fuer Modellcache')
+        cached = ind.get('_det_ehdo_reuse_cache')
+        if cached is None:
+            model = pyo.ConcreteModel(name="Energy_Hub_Design_Optimization")
+            build_model(model=model, data=data, devs=devs, param=param, dem=dem)
+            # Guard: Das EH1-Modell ist nur bei identischen Eingangsdaten konstant.
+            ind['_det_ehdo_reuse_cache'] = dict(
+                model=model, data_id=id(data), devs_id=id(devs),
+                param_id=id(param), dem_id=id(dem), builds=1, updates=0)
+            print('[WH1-V8] EHDO-Grundmodell einmalig aufgebaut und gespeichert.')
+        else:
+            if any((cached[k] != id(obj)) for k,obj in (
+                    ('data_id',data),('devs_id',devs),
+                    ('param_id',param),('dem_id',dem))):
+                raise RuntimeError('WH1-V8: EHDO-Eingaben geaendert; Cache darf nicht verwendet werden')
+            model = cached['model']
+            det.update_design(model,data)
+            cached['updates'] += 1
+            print(f'[WH1-V8] EHDO-Modell wiederverwendet; Parameterupdate '
+                  f'{cached["updates"]}, vollstaendige Modellaufbauten: 1.')
+    else:
+        model = pyo.ConcreteModel(name="Energy_Hub_Design_Optimization")
+        build_model(model=model, data=data, devs=devs, param=param, dem=dem)
     model_building_time = time.time() - start_time
-    print(f"Pyomo model built successfully in {model_building_time:.2f} seconds.")
-    # solve the model and extract results
-    result_dict = solve_model_and_extract_results(data=data, model=model, devs=devs, param=param,
-                                                  result_dict=result_dict)
+    if reuse:
+        print(f'[WH1-V8] Modellaufbau/Parameterupdate in {model_building_time:.2f} Sekunden.')
+    else:
+        print(f"Pyomo model built successfully in {model_building_time:.2f} seconds.")
+    # Auch bei CandidatePruned/Unresolved die Vorbereitungszeit protokollieren.
+    if _det_single and data.heat_grid_data.get('industrial_thermal_model') == 'deterministic':
+        data.industry_optimization['_det_last_prep_s'] = model_building_time
+    result_dict = solve_model_and_extract_results(
+        data=data, model=model, devs=devs, param=param, result_dict=result_dict)
     model_solve_time = time.time() - start_time - model_building_time
     if result_dict is not None:
         print(f"Model solved to optimality in {model_solve_time:.2f} seconds.")
-    # calculate total time
-    total_time = time.time() - start_time
-
     return result_dict
+
 
 def build_model(model, data, devs, param, dem):
 
@@ -868,7 +898,9 @@ def solve_model_and_extract_results(data, model, devs, param, result_dict):
     if hasattr(model, "wh_hp_cap"):
         result_dict["industry_hp_capacity_kW"] = float(pyo.value(model.wh_hp_cap))
         result_dict["industry_hp_annuity_EUR_a"] = float(pyo.value(model.wh_annual_capex))
-    if hasattr(model, 'wh_dual_cap'):
+    if hasattr(model, 'wh_dual_cap') and (
+            not getattr(model,'wh_deterministic',False) or
+            model.wh_det_variant.wp_kind == 'dual'):
         dual_kw = float(pyo.value(model.wh_dual_cap))
         result_dict['industry_dual_capacity_kW'] = dual_kw
         result_dict['industry_dual_annuity_EUR_a'] = float(
@@ -942,7 +974,9 @@ def solve_model_and_extract_results(data, model, devs, param, result_dict):
         result_dict["total_ann_inv_cost_unsubsidized"] += int(round(wh_ann_inv))
         result_dict["total_om_cost"] += int(round(wh_om))
 
-    if hasattr(model, 'wh_dual_cap'):
+    if hasattr(model, 'wh_dual_cap') and (
+            not getattr(model,'wh_deterministic',False) or
+            model.wh_det_variant.wp_kind == 'dual'):
         kw = float(pyo.value(model.wh_dual_cap))
         investment = kw * industrie_opt.WH_DUAL_INV_EUR_PER_KW
         om = investment * industrie_opt.WH_HP_OM_FRACTION
@@ -1318,3 +1352,4 @@ def solve_model_and_extract_results(data, model, devs, param, result_dict):
     result_dict["total_co2_hydrogen"] = int(sum(safe_value(model.hydrogen_import_total, y) * param["co2_hydrogen"][y] * weights[y] for y in model.support_years) / 1000)  # t over full horizon
 
     return result_dict
+

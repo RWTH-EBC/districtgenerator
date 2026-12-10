@@ -215,13 +215,16 @@ def load_params(data):
     # Execute k-medoids algorithm
     print("Cluster design days...")
     start = time.time()
+    store = getattr(data, "_e8_checkpoint_store", None)
+    checkpoint = {"checkpoint": (store, "ehdo")} if store is not None else {}
     (clustered_series, nc, y, z, inputsTransformed) = clustering.cluster(inputs,
                                     data.time["clusterNumber"],
                                     len_cluster=int(clusterHorizon),
                                     norm = 2,
                                     mip_gap = 0.02,
                                     scalings=scalings,
-                                    pyomo_config=data.pyomo_config)
+                                    pyomo_config=data.pyomo_config,
+                                    **checkpoint)
 
     print("Design clustering finished. (" + str(time.time()-start) + ")\n")
 

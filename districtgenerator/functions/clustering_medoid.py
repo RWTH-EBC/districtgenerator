@@ -199,7 +199,7 @@ def _rescale_profiles(normTypicalClusters, inputs, inputsNormalizedTransformed, 
     return scaled_typ_clusters
 
 
-def cluster(inputs, number_clusters, len_cluster, norm=2, time_limit=300, mip_gap=0.0, weights=None, scalings=None, pyomo_config=None):
+def cluster(inputs, number_clusters, len_cluster, norm=2, time_limit=300, mip_gap=0.0, weights=None, scalings=None, pyomo_config=None, *, checkpoint=None):
     """
     Cluster a set of inputs into clusters by solving a k-medoid problem.
 
@@ -319,7 +319,20 @@ def cluster(inputs, number_clusters, len_cluster, norm=2, time_limit=300, mip_ga
     d = _distances(L, norm)
 
     # Execute optimization model
-    y, z, obj = k_medoids.k_medoids(d, number_clusters, time_limit, mip_gap, pyomo_config=pyomo_config)
+    checkpoint_options = {}
+    if checkpoint is not None:
+        from districtgenerator.functions.e8_checkpoint import state_digest
+
+        store, phase = checkpoint
+        checkpoint_options["checkpoint"] = (store, phase, {
+            "period_steps": len_cluster,
+            "norm": norm,
+            "profiles_weights_and_scaling": state_digest((inputs, weights, scalings)),
+        })
+    y, z, obj = k_medoids.k_medoids(
+        d, number_clusters, time_limit, mip_gap, pyomo_config=pyomo_config,
+        **checkpoint_options,
+    )
 
     # Get chosen Medoids
     clusters = [c for c, value in enumerate(y) if value == 1]

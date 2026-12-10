@@ -62,6 +62,27 @@ class KPIs:
         self.total_electricity_demand = None
         self.total_dhw_demand = None
 
+        self._bind_inputs(data)
+
+        # prepare data to compute KPIs
+        self.prepareData(data)
+        self.calculateResidualLoad(data)
+        self.calculatePeakLoad()
+        self.calculatePeakToValley()
+        self.calculateEnergyExchangeGCP(data)
+        self.calculateEnergyExchangeWithinDistrict(data)
+        self.calculateAutonomy()
+        self.calculateCoverFactors(data)
+        self.calc_annual_cost_total(data)
+        self.calc_total_areas_and_demands(data)
+        self.calculateLCOH_buildings(data)
+        self.calculateLCOH_EH(data)
+        self.calculateOperationCosts(data)
+        self.calculateCO2emissions(data)
+        self.calculateIndustryKPIs(data)
+        self.calculateGasolineCosts(data)
+
+    def _bind_inputs(self, data):
         # initialize input data for calculation of KPIs
         inputData = {}
 
@@ -84,24 +105,6 @@ class KPIs:
         inputData["district"] = data.district
 
         self.inputData = inputData
-
-        # prepare data to compute KPIs
-        self.prepareData(data)
-        self.calculateResidualLoad(data)
-        self.calculatePeakLoad()
-        self.calculatePeakToValley()
-        self.calculateEnergyExchangeGCP(data)
-        self.calculateEnergyExchangeWithinDistrict(data)
-        self.calculateAutonomy()
-        self.calculateCoverFactors(data)
-        self.calc_annual_cost_total(data)
-        self.calc_total_areas_and_demands(data)
-        self.calculateLCOH_buildings(data)
-        self.calculateLCOH_EH(data)
-        self.calculateOperationCosts(data)
-        self.calculateCO2emissions(data)
-        self.calculateIndustryKPIs(data)
-        self.calculateGasolineCosts(data)
 
     def prepareData(self, data):
         """
@@ -1535,7 +1538,7 @@ class KPIs:
         self.industry_kpis_enabled = True
 
 
-    def calculateAllKPIs(self, data):
+    def calculateAllKPIs(self, data, *, save=True):
         """
         Calculate all KPIs.
 
@@ -1561,7 +1564,8 @@ class KPIs:
         self.calculateDetailedCostsPerYear(data)
         self.calculateLCOH_buildings(data)
         self.calculateLCOH_EH(data)
-        self.saveKPIs(scenario_name=data.scenario_name, result_path=data.resultPath, buildings=data.district, file_format=data.report_config["kpi_save_type"])
+        if save:
+            self.saveKPIs(scenario_name=data.scenario_name, result_path=data.resultPath, buildings=data.district, file_format=data.report_config["kpi_save_type"])
 
     def saveKPIs(self, scenario_name, result_path, buildings, file_format):
         """

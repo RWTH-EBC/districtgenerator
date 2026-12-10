@@ -4,6 +4,7 @@ from pyomo.environ import SolverFactory
 import os, sys
 import json
 from districtgenerator.data_handling.config import PyomoConfig
+from districtgenerator.functions.solver_environment import create_remote_solver, remote_enabled
 import pyomo.environ as pyo
 from contextlib import redirect_stdout
 from datetime import datetime
@@ -170,8 +171,15 @@ def create_solver(pyomo_config = None, solver_name=None,timelimit=_NO_INPUT, mip
         raise ValueError(f"Invalid solver name: {solver_name}. Supported solvers are: {SUPPORTED_SOLVERS}.")
 
     # 2. Create the solver instance
-    if solver_executable:
-        solver = SolverFactory(solver_name, executable=solver_executable)
+    if solver_name == "gurobi" and remote_enabled():
+        solver = create_remote_solver()
+
+    elif solver_executable:
+        solver = SolverFactory(
+            solver_name,
+            executable=solver_executable
+        )
+
     else:
         # Use the default solver executable path if not specified
         solver = SolverFactory(solver_name)
@@ -221,12 +229,12 @@ def _map_options(solver_name, solver_options):
     return mapped_options
 
 
-def execute_and_diagnose(model, pyomo_config, model_name, result_dir):
+def execute_and_diagnose(model, pyomo_config, model_name, result_dir, *, solver_run=None):
     """
     Solves the given Pyomo model and triggers diagnosis if not solved to optimality.
     """
     # Initialize solver
-    solver, solver_options = create_solver(pyomo_config=pyomo_config)
+    solver, solver_options = create_solver(pyomo_config=pyomo_config) if solver_run is None else solver_run
 
     # Save the model to an .lp file
     lp_filename = os.path.join(result_dir, f"{model_name}.lp")
@@ -288,6 +296,18 @@ def _diagnose_solution(model, term_cond, result_dir, model_name, lp_filename, so
             f.write(f"Could not read solver log: {e}\n")
 
     print(f"Solver terminated with condition: {term_cond}\nFor further analysis see {errorfile_path}")
+
+    if remote_enabled():
+
+        with open(errorfile_path, "a") as f:
+            f.write(
+                "\nLocal Gurobi diagnostics disabled "
+                "in remote solver mode. "
+                "Remote IIS diagnostics are not yet "
+                "implemented.\n"
+            )
+
+        return
 
     # Check if Gurobi is available for further analysis
     try:

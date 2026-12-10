@@ -1,8 +1,9 @@
 # -*- coding: utf-8 -*-
 """
-WH1 Deterministik – konsolidierte Ein-Datei-Fassung (V7).
+WH1 Deterministik – konsolidierte Ein-Datei-Fassung (V8).
 
-Basierend auf den sieben aktiven Deterministik-Modulen V4/V5/V6 und G20-Hydraulikfix.
+Basierend auf V7; EHDO-Designmodell mit mutable Params wiederverwendbar.
+    Thermische Variantenlogik, G20-Hydraulikfix und BestBdStop aus V7 erhalten.
 Enthaelt Physik, Einzelquellen, Mehrquellen-HX, Dubletten, Gurobi-Bounds,
 Pyomo-Integration und EHDO-Runner – ohne industrie_advanced_*-Imports.
 
@@ -21,6 +22,13 @@ als eigenstaendige BESTANDSMODULE erforderlich.
 """
 from __future__ import annotations
 from types import SimpleNamespace as _DetNamespace
+from typing import TYPE_CHECKING
+
+from districtgenerator.functions import e8_checkpoint_state as checkpoints
+from districtgenerator.functions.e8_checkpoint import CheckpointRecord, StageSpec, fingerprint
+
+if TYPE_CHECKING:
+    from districtgenerator.functions.ehdo_local_appsi import LocalAppsi
 
 # ===========================================================================
 # Originalbaustein: industrie_deterministisch_physik.py
@@ -908,7 +916,15 @@ def _init_mehrquellen():
         ))
 
 
-    def _make(inp,idx,excluded,included,factor,wp_source,technical):
+    def _make(inp,idx,excluded,included,factor,wp_source,technical,*,origin='wp_screen'):
+        # Die reine HX-Auslegung und das optionale Luft-WP-Screening koennen
+        # BEIDE wp_source=-1 haben. Falls die Luft-Screening-Variante am Ende
+        # keine WP braucht, ist sie trotzdem ein eigener Auslegungsweg.
+        # Nicht beide unter MC_exN_direct_F mit verschiedener Anlage speichern.
+        if origin not in ('direct_hx', 'wp_screen'):
+            raise ValueError(f'DET-MULTI: unbekannter Varianten-Ursprung {origin!r}')
+        if origin == 'direct_hx' and wp_source != -1:
+            raise ValueError('DET-MULTI: direkte HX-Auslegung darf keine WP-Quelle vorgeben')
         S,n=inp.source_kW.shape
         k=float(np.max(np.minimum(technical,factor*np.asarray(inp.demand_kW))))
         if k<=TOL:
@@ -976,9 +992,17 @@ def _init_mehrquellen():
         if wppeak<=TOL:kind='none'
         else:kind='dual' if inp.dual_enabled else 'normal'
         source=-1 if kind=='none' else wp_source
-        name=(f'MC_ex{idx}_'+('direct' if kind=='none' else
-              ('air' if wp_source<0 else f'wpS{wp_source}'))+
-              f'_{int(round(factor*100))}')
+        # Die ID muss den ERZEUGUNGSWEG identifizieren, nicht nur den
+        # schlussendlich installierten WP-Typ. Andernfalls entstehen bei
+        # DualSource identische IDs fuer voneinander abweichende reine HX-
+        # Varianten. Physikalisch identische Wege dedupliziert weiterhin V4.
+        if origin == 'direct_hx':
+            mode = 'direct' if kind == 'none' else 'directscreen_air'
+        elif wp_source < 0:
+            mode = 'direct_airref' if kind == 'none' else 'air'
+        else:
+            mode = f'wpS{wp_source}'
+        name = f'MC_ex{idx}_{mode}_{int(round(factor*100))}'
         return base.Variant(
             id=name,family='multi_source_cascade',source_id=source,factor=float(factor),
             heat_cap_kW=k,hx_area_m2=float(area.sum()),wp_cap_kW=wppeak,
@@ -1032,7 +1056,8 @@ def _init_mehrquellen():
                     else:hi=mid
                 direct_technical[t]=lo if lo>1e-5 else 0.
             for factor in base.SIZE_FACTORS:
-                v=_make(inp,idx,excluded,included,factor,-1,direct_technical)
+                v=_make(inp,idx,excluded,included,factor,-1,direct_technical,
+                        origin='direct_hx')
                 if v is not None: variants.append(v)
             if not inp.hp_allowed:continue
             # Industriegebundene Screening-Huelle NUR aus Stunden/Quellen mit
@@ -1051,7 +1076,8 @@ def _init_mehrquellen():
                                inp.dual_enabled,peak_bound) for t in range(n)])
                 technical=np.minimum(linked,thermal_limit)
                 for factor in base.SIZE_FACTORS:
-                    v=_make(inp,idx,excluded,included,factor,fixed_source,technical)
+                    v=_make(inp,idx,excluded,included,factor,fixed_source,technical,
+                            origin='wp_screen')
                     if v is not None: variants.append(v)
         return variants
     return _DetNamespace(**locals())
@@ -1321,7 +1347,9 @@ def _init_bounds():
     Kein zweiter Gurobi-Lauf; bisherige Solver-Optionen werden aus create_solver
     uebernommen. Legacy/Advanced bleiben von diesem Modul unberuehrt.
     """
-    from contextlib import contextmanager, redirect_stdout
+    from contextlib import ExitStack, contextmanager, redirect_stdout
+    from tempfile import TemporaryDirectory
+    from time import perf_counter
     from contextvars import ContextVar
     from dataclasses import dataclass
     from math import isfinite
@@ -1341,6 +1369,17 @@ def _init_bounds():
         lower_bound_EUR_a: Optional[float] = None
         solver_termination: str = ''
         solver_runtime_s: Optional[float] = None
+        checkpoint: object = None
+        checkpoint_unit: dict | None = None
+        checkpoint_spec: StageSpec | None = None
+        checkpoint_catalog: CheckpointRecord | None = None
+        evidence: dict | None = None
+        restored: bool = False
+        replace_checkpoint: bool = False
+        local_appsi: LocalAppsi | None = None
+        local_mode: str = "legacy"
+        local_timings: dict | None = None
+        local_options: dict | None = None
 
     _context: ContextVar[Optional[BoundContext]] = ContextVar('wh1_det_bound_context', default=None)
 
@@ -1465,6 +1504,8 @@ def _init_bounds():
             options['BestBdStop'] = threshold + BOUND_STOP_ABS_MARGIN_EUR_A
             print(f'[WH1-BND] {ctx.candidate_id}: globales LB-Abbruchziel '
                   f'{threshold:.4f} EUR/a (BestBdStop mit Sicherheitszugabe).')
+        if ctx.local_mode != "legacy":
+            ctx.local_options = {**getattr(solver, "options", {}), **options}
         # Im Gegensatz zu execute_and_diagnose(): Bei BestBdStop KEINE neue Optimierung.
         # Die regulaere Gesamtzeit, MIPGap, Threads, FeasTol bleiben aus create_solver().
         safe_id = re.sub(r'[^0-9A-Za-z_.-]', '_', ctx.candidate_id)[:100]
@@ -1474,10 +1515,111 @@ def _init_bounds():
         previous_solution = Path(result_dir) / f'solution_file_{model_name}.txt'
         if previous_solution.is_file():
             previous_solution.unlink()
-        with log.open('w', encoding='utf-8') as stream:
-            with redirect_stdout(stream):
-                results = solver.solve(model, tee=True, options=options,
-                                       load_solutions=False)
+        solver_details = checkpoints.solver_identity(pyomo_config) if ctx.checkpoint is not None else None
+        remote = solver_details is not None and solver_details["remote"]
+        prepare = getattr(solver, "prepare_ehdo_persistent", None)
+        persistent = prepare(model, options, ctx.candidate_id, ctx.incumbent_EUR_a) if callable(prepare) else None
+
+        local_appsi = ctx.local_appsi
+        local_digest = (
+            local_appsi.prepare(model, ctx.candidate_id, checkpoint=ctx.checkpoint is not None)
+            if local_appsi is not None else None
+        )
+        if local_appsi is not None:
+            ctx.local_timings = local_appsi.timings
+        with ExitStack() as assets:
+            prepared_lp = None
+
+            def lp_options():
+                nonlocal prepared_lp
+                if (
+                    ctx.checkpoint is None
+                    or (not remote and ctx.local_mode != "lp-checkpoint")
+                    or (remote and (
+                        not checkpoints.supports_remote_receipts(solver)
+                        or getattr(solver, "supports_prepared_lp", False) is not True
+                    ))
+                ):
+                    return {}
+                if prepared_lp is None:
+                    directory = assets.enter_context(
+                        TemporaryDirectory(prefix=".ehdo-lp-", dir=ctx.checkpoint.root)
+                    )
+                    started = perf_counter()
+                    prepared_lp = checkpoints.CandidateLP(model, Path(directory))
+                    if not remote:
+                        ctx.local_timings = {"lp_export_hash_s": perf_counter() - started}
+                return {"prepared_lp": prepared_lp}
+
+            def solve_lp(**kwargs):
+                if local_appsi is not None:
+                    return local_appsi.solve(model, ctx.local_options or options, log.with_suffix(".gurobi.log"))
+                assets_ = lp_options()
+                if not remote and assets_:
+                    snapshot = assets_["prepared_lp"]
+                    snapshot.verify(model)
+                    outcome = solver.solve(
+                        str(snapshot.path), tee=True, options=options, load_solutions=False,
+                    )
+                    outcome._smap = snapshot.symbols
+                    outcome._smap_id = None
+                    return outcome
+                return solver.solve(
+                    model, tee=True, options=options, load_solutions=False,
+                    **kwargs, **assets_,
+                )
+
+            def checkpoint_result(plan):
+                if ctx.checkpoint is None or (remote and not checkpoints.supports_remote_receipts(solver)):
+                    return None, None
+                ctx.checkpoint_spec = checkpoints.solve_spec(
+                    ctx.checkpoint, "ehdo_candidate", model, ctx.checkpoint_unit,
+                    pyomo_config, {**getattr(solver, "options", {}), **options},
+                    parents=(ctx.checkpoint_catalog,), persistent=plan, solver_details=solver_details,
+                    local_native_digest=local_digest,
+                    local_verification=ctx.local_mode,
+                    **(lp_options() if plan is None and local_appsi is None else {}),
+                )
+                previous = checkpoints.lookup(ctx.checkpoint, ctx.checkpoint_spec)
+                ctx.replace_checkpoint = False
+                if previous is None:
+                    return None, None
+                if plan is not None:
+                    restored = solver.restore_ehdo_persistent(model, plan, previous.payload.get("receipt"))
+                elif remote:
+                    restored = solver.restore_checkpoint_result(
+                        model, previous.payload.get("receipt"), options=options, load_solutions=False,
+                        **lp_options(),
+                    )
+                else:
+                    restored = checkpoints.restore_solver_evidence(previous.payload["solver"])
+                if restored is None:
+                    ctx.replace_checkpoint = True
+                    return None, None
+                ctx.restored = True
+                ctx.evidence = previous.payload
+                return previous, restored
+
+            cached, results = checkpoint_result(persistent)
+            if results is None:
+                with log.open('w', encoding='utf-8') as stream:
+                    with redirect_stdout(stream):
+                        if persistent is not None:
+                            results = solver.solve_ehdo_persistent(model, persistent, replay_only=True)
+                            if results is None:
+                                has_legacy_replay = getattr(solver, "has_legacy_ehdo_replay", None)
+                                if callable(has_legacy_replay) and has_legacy_replay():
+                                    legacy = solve_lp(replay_only=True)
+                                    if legacy is not None:
+                                        cached, results = checkpoint_result(None)
+                                        if results is None:
+                                            results = legacy
+                                if results is None:
+                                    results = solver.solve_ehdo_persistent(model, persistent)
+                            if results is None:
+                                cached, results = checkpoint_result(None)
+                        if results is None:
+                            results = solve_lp()
         ctx.solver_termination = str(results.solver.termination_condition)
         ctx.solver_runtime_s = _finite(getattr(results.solver, 'time', None))
         if ctx.solver_runtime_s is None:
@@ -1485,10 +1627,27 @@ def _init_bounds():
         ctx.lower_bound_EUR_a = _lower_bound(results)
         lb = ctx.lower_bound_EUR_a
         term = results.solver.termination_condition
+        def remember_evidence():
+            if ctx.checkpoint_spec is None or cached is not None or ctx.evidence is not None:
+                return
+            receipt = checkpoints.read_remote_receipt(results, ctx.checkpoint_spec) if remote else None
+            if not remote or receipt is not None:
+                evidence = checkpoints.solver_evidence(results, lb)
+                ctx.evidence = {
+                    "solver": evidence,
+                    "origin": receipt["source"] if remote else "local_solver",
+                    "response_sha256": receipt["result_sha256"] if remote else fingerprint(evidence),
+                    "receipt": receipt,
+                    "primal": None,
+                }
+
+        if ctx.local_mode == "legacy":
+            remember_evidence()
         print(f'[WH1-BND] {ctx.candidate_id}: term={term}, '
               f'LB={lb if lb is not None else "nicht vorhanden"}; Log: {log}')
 
         if term == pyo.TerminationCondition.infeasible:
+            remember_evidence()
             raise CandidateInfeasible('Gurobi hat Unzulaessigkeit bewiesen',
                                       None, str(term))
         if lb is None or not _trusted_solver_end(results, pyo):
@@ -1498,15 +1657,35 @@ def _init_bounds():
                                       None, str(term))
         # Zuerst Pruning, auch wenn 'optimal' mit 1% interner Gap-Grenze erreicht.
         if ctx.incumbent_EUR_a is not None and lb >= guaranteed_threshold(ctx.incumbent_EUR_a):
+            remember_evidence()
             raise CandidatePruned('Globale untere Schranke erreicht', lb, str(term))
         if term != pyo.TerminationCondition.optimal:
+            remember_evidence()
             raise CandidateUnresolved(f'Gurobi-Abbruch ohne genuegenden LB: {term}',
                                       lb, str(term))
+        if cached is not None and not remote:
+            checkpoints.restore_primal(model, ctx.evidence["primal"])
+            return results
         if not len(results.solution):
             raise CandidateUnresolved('Solver meldet optimal, liefert aber keine '
                                       'ladbare Primal-Loesung', lb, str(term))
         # Extraktion in opti_dimensioning_central_devices.py ist unveraendert.
-        model.solutions.load_from(results)
+        if local_appsi is None:
+            model.solutions.load_from(results)
+            if ctx.local_mode == "lp-checkpoint":
+                from districtgenerator.functions.ehdo_local_appsi import validate_loaded_primal
+
+                tick = perf_counter()
+                objective = _finite(results.problem.upper_bound)
+                if objective is None:
+                    raise ValueError("Missing Gurobi incumbent objective for local LP validation")
+                validate_loaded_primal(model, objective, ctx.local_options or options)
+                if ctx.local_timings is None:
+                    ctx.local_timings = {}
+                ctx.local_timings["primal_validation_s"] = perf_counter() - tick
+        remember_evidence()
+        if ctx.evidence is not None and not remote:
+            ctx.evidence["primal"] = checkpoints.primal_state(model)
         return results
     return _DetNamespace(**locals())
 _bounds = _init_bounds()
@@ -1731,38 +1910,192 @@ def _init_pyomo():
         return spec
 
 
+    def _design_source_info(variant, count):
+        """Feste WP-Verbindung und direkte Quellenprofile des Kandidaten."""
+        source = (variant.wp_industry_source_id if variant.hx_areas_by_source_m2
+                  else variant.source_id)
+        if source < -1 or source >= count:
+            raise ValueError('WH1-DET V8: ungueltige WP-Anschlussquelle')
+        area, _, _, _, shares = variant.per_source_arrays(count)
+        return source, area, shares
+
+
+    def _design_coefficients(variant, ind, hours):
+        """Vektoren pro modellierter EHDO-Stunde vor Param-Aktualisierung pruefen."""
+        n = ind['source_input'].shape[0]
+        wp_source, areas, direct_by_source = _design_source_info(variant, n)
+        result = {}
+        for key, hour in hours.items():
+            hour = int(hour)
+            maxq = float(variant.heat_max_kW[hour])
+            frac = float(variant.direct_fraction[hour])
+            electric = float(variant.el_per_heat[hour])
+            air = float(variant.air_share[hour]) if len(variant.air_share) else 0.
+            loss = float(ind['nominal_loss'][hour])
+            demand = float(ind['demand_cap'][hour])
+            if not (np.isfinite([maxq, frac, electric, air, loss, demand]).all()
+                    and maxq >= 0. and -1e-8 <= frac <= 1.+1e-8
+                    and 0. <= electric < 1. and air in (0., 1.)
+                    and loss >= 0. and demand >= 0.):
+                raise ValueError(f'WH1-DET V8: ungueltiges Stundenprofil bei {variant.id}, Stunde {hour}')
+            result[key] = (maxq, loss, demand, frac, electric, air)
+        return wp_source, areas, direct_by_source, result
+
+
+    def _add_core_design_reusable(m, data, variant, ind, hours, devs):
+        """Einmalige Modellstruktur; nur Param-Koeffizienten werden variiert.
+
+        Kein WH1-Var.fix(0) fuer Nullangebote! Die mutable Obergrenze setzt
+        diese Stunden genauso auf 0 und kann spaeter wieder groesser werden.
+        """
+        import pyomo.environ as pyo
+        from districtgenerator.functions import industrie_optimierung_bridge as bridge
+        S = ind['source_input'].shape[0]
+        wp_source, areas, direct_by_source, spec = _design_coefficients(variant, ind, hours)
+        m.wh_deterministic = True
+        m.wh_det_variant = variant
+        m.wh_det_variant_id = variant.id
+        m.wh_det_hour_map = dict(hours)
+        m.wh_sources = pyo.RangeSet(0, S-1)
+        m.wh_det_keys = pyo.Set(dimen=3, initialize=list(hours))
+        m.wh_heat = pyo.Var(m.wh_det_keys, within=pyo.NonNegativeReals)
+        m.wh_on = pyo.Var(m.wh_det_keys, within=pyo.Binary)
+        m.wh_net = pyo.Var(m.wh_det_keys, within=pyo.NonNegativeReals)
+        m.wh_constraints = pyo.ConstraintList()
+        tes_on = bridge._tes_design_variables(m, data, devs)
+        hydraulic = _hydraulic_gross_cap_kW(
+            data, len(ind['demand_cap']), demand_cap_kW=ind['demand_cap'])
+        # Auch bei Nullinitialisierung bleiben alle Param in Pyomo-Ausdruecken.
+        m.wh_det_max = pyo.Param(m.wh_det_keys, within=pyo.NonNegativeReals,
+            initialize=lambda mm,*k: spec[k][0], mutable=True)
+        m.wh_det_el = pyo.Param(m.wh_det_keys, within=pyo.NonNegativeReals,
+            initialize=lambda mm,*k: spec[k][4], mutable=True)
+        m.wh_det_frac = pyo.Param(m.wh_det_keys, within=pyo.Reals,
+            initialize=lambda mm,*k: spec[k][3], mutable=True)
+        m.wh_det_air = pyo.Param(m.wh_det_keys, within=pyo.Binary,
+            initialize=lambda mm,*k: int(spec[k][5]), mutable=True)
+        m.wh_det_direct_sources = pyo.Param(m.wh_sources, m.wh_det_keys,
+            within=pyo.Reals, mutable=True,
+            initialize=lambda mm,s,*k: float(direct_by_source[int(s),hours[k]]))
+        m.wh_det_normal_source = pyo.Param(m.wh_sources, within=pyo.Binary,
+            mutable=True, initialize=lambda mm,s:
+                int(variant.wp_kind == 'normal' and int(s) == wp_source))
+        m.wh_det_dual_source = pyo.Param(m.wh_sources, within=pyo.Binary,
+            mutable=True, initialize=lambda mm,s:
+                int(variant.wp_kind == 'dual' and int(s) == wp_source))
+        m.wh_det_is_dual = pyo.Param(within=pyo.Binary, mutable=True,
+            initialize=int(variant.wp_kind == 'dual'))
+        for key, hour in hours.items():
+            maxq, loss, demand, frac, electric, air = spec[key]
+            m.wh_constraints.add(m.wh_heat[key] <= m.wh_det_max[key])
+            charge = m.wh_tes_charge[key] if tes_on else 0
+            discharge = m.wh_tes_discharge[key] if tes_on else 0
+            gross = m.wh_heat[key] - charge + discharge
+            if tes_on:
+                m.wh_constraints.add(charge <= m.wh_heat[key])
+            m.wh_constraints.add(gross >= 0)
+            gross_cap = _safe_gross_cap_kW(demand, hydraulic[hour])
+            m.wh_constraints.add(gross <= gross_cap*m.wh_on[key])
+            m.wh_constraints.add(m.wh_net[key] == gross - loss*m.wh_on[key])
+            m.wh_constraints.add(m.wh_net[key] <= demand)
+        m.wh_det_spec = spec
+        m.wh_gross = pyo.Expression(m.wh_det_keys, rule=lambda mm,*k:
+            mm.wh_heat[k] - (mm.wh_tes_charge[k]-mm.wh_tes_discharge[k] if tes_on else 0))
+        m.wh_hp_el = pyo.Expression(m.wh_det_keys, rule=lambda mm,*k:
+            mm.wh_heat[k]*mm.wh_det_el[k])
+        m.wh_direct = pyo.Expression(m.wh_sources, m.wh_det_keys,
+            rule=lambda mm,s,*k: mm.wh_heat[k]*mm.wh_det_direct_sources[(s,)+k])
+        m.wh_hp = pyo.Expression(m.wh_sources, m.wh_det_keys,
+            rule=lambda mm,s,*k: mm.wh_heat[k]*(1-mm.wh_det_frac[k])*mm.wh_det_normal_source[s])
+        # Alle DualSource-Komponenten EXISTIEREN auch fuer V0 und Normal-WP.
+        # Ihre Faktoren und Kapazitaet sind dann exakt null. Dadurch entsteht
+        # kein variantenabhaengiger Pyomo-Komponentengraph.
+        m.wh_dual_ind = pyo.Expression(m.wh_sources, m.wh_det_keys,
+            rule=lambda mm,s,*k: mm.wh_heat[k]*(1-mm.wh_det_frac[k])
+                *(1-mm.wh_det_air[k])*mm.wh_det_dual_source[s])
+        m.wh_dual_air = pyo.Expression(m.wh_det_keys,
+            rule=lambda mm,*k: mm.wh_heat[k]*(1-mm.wh_det_frac[k])*mm.wh_det_air[k]*mm.wh_det_is_dual)
+        m.wh_dual_ind_el = pyo.Expression(m.wh_det_keys,
+            rule=lambda mm,*k: mm.wh_hp_el[k]*(1-mm.wh_det_air[k])*mm.wh_det_is_dual)
+        m.wh_dual_air_el = pyo.Expression(m.wh_det_keys,
+            rule=lambda mm,*k: mm.wh_hp_el[k]*mm.wh_det_air[k]*mm.wh_det_is_dual)
+        m.wh_dual_mode = pyo.Param(m.wh_det_keys, within=pyo.Binary,
+            initialize=lambda mm,*k: int(spec[k][5]), mutable=True)
+        bridge._tes_design_constraints(m, data)
+        return spec
+
+
     def add_design(model,data,param,steps,devs):
         import pyomo.environ as pyo
         from districtgenerator.functions import industrie_optimierung_bridge as bridge
         v,ind=_selected(data)
-        ids={ (y,d,t):hour for (d,t),hour in _hour_map(data,steps,design=True,param=param)
-              for y in model.support_years }
-        _add_core(model,data,v,ind,ids,design=True,devs=devs)
+        ids={(y,d,t):hour for (d,t),hour in _hour_map(data,steps,design=True,param=param)
+             for y in model.support_years}
+        _add_core_design_reusable(model,data,v,ind,ids,devs)
         S=ind['source_input'].shape[0]
-        # Feste Anlagenentscheidung; keine Szenario-/Quellenwahl im Pyomo-MILP.
-        model.wh_hp_cap=pyo.Param(initialize=v.wp_cap_kW if v.wp_kind=='normal' else 0.)
-        if v.wp_kind=='dual':
-            model.wh_dual_cap=pyo.Param(initialize=v.wp_cap_kW)
+        # Feste WP-Nennleistung pro Variante, aber mutable im gemeinsamen Modell.
+        model.wh_hp_cap=pyo.Param(initialize=v.wp_cap_kW if v.wp_kind=='normal' else 0.,
+                                 within=pyo.NonNegativeReals,mutable=True)
+        model.wh_dual_cap=pyo.Param(initialize=v.wp_cap_kW if v.wp_kind=='dual' else 0.,
+                                   within=pyo.NonNegativeReals,mutable=True)
         hx_areas=v.per_source_arrays(S)[0]
         model.wh_hx_area=pyo.Param(model.wh_sources,initialize=lambda mm,s:
-            float(hx_areas[int(s)]))
-        # Alt-Exporter verlangt kW-HX-Container. Fuer den deterministischen Modus
-        # sind m2-Kosten eigenstaendig; keine falsche EUR/kW-Nachberechnung.
+                                  float(hx_areas[int(s)]),mutable=True)
+        # Alt-Export-HX-Container; in DET sind HX-Flaechenkosten eigenstaendig.
         model.wh_hx_cap=pyo.Param(model.wh_sources,initialize=0.)
         model.wh_hx_built=pyo.Param(model.wh_sources,initialize=0.)
         model.wh_hx_inv_per_kw=[0.]*S
         model.wh_hx_om_per_year=[0.]*S
         model.wh_hx_ann_factor=[0.]*S
         model.wh_hx_q_codes=[str(x) for x in ind['det_input'].q_codes]
-        rate=bridge.WH_HP_INV_EUR_PER_KW if v.wp_kind=='normal' else bridge.WH_DUAL_INV_EUR_PER_KW
-        rate=0. if v.wp_kind=='none' else rate
-        interest=float(param['interest_rate']);years=bridge.WH_HP_LIFE_YEARS
-        annuity = _varianten.annuity
-        caprate=rate*(annuity(interest,years)+bridge.WH_HP_OM_FRACTION)
-        model.wh_annual_capex=pyo.Expression(expr=model.wh_hp_cap*caprate)
-        if v.wp_kind=='dual':
-            model.wh_dual_annual_cost=pyo.Expression(expr=model.wh_dual_cap*caprate)
-        model.wh_hx_annual_cost=pyo.Expression(expr=v.annual_hx_cost_EUR_a)
+        interest=float(param['interest_rate'])
+        factor=_varianten.annuity(interest,bridge.WH_HP_LIFE_YEARS)+bridge.WH_HP_OM_FRACTION
+        model.wh_annual_capex=pyo.Expression(expr=model.wh_hp_cap*bridge.WH_HP_INV_EUR_PER_KW*factor)
+        model.wh_dual_annual_cost=pyo.Expression(expr=model.wh_dual_cap*bridge.WH_DUAL_INV_EUR_PER_KW*factor)
+        model.wh_hx_annual_cost=pyo.Param(initialize=v.annual_hx_cost_EUR_a,
+                                          within=pyo.NonNegativeReals,mutable=True)
+        print(f'[WH1-DET] EHDO {v.id}: HX={v.hx_area_m2:.2f} m2, '
+              f'WP={v.wp_cap_kW:.1f} kW, Angebotmax={max(v.heat_max_kW):.1f} kW')
+        return ind
+
+
+    def update_design(model,data):
+        """Setzt ausschliesslich die variantenabhaengigen WH1-Koeffizienten.
+
+        Keine Pyomo-Komponente wird hier angelegt/entfernt und keine
+        Solveroption veraendert. Die teuren EH1-/TES-Bilanzen bleiben bestehen.
+        """
+        if not getattr(model, 'wh_deterministic', False) or not hasattr(model,'wh_det_hour_map'):
+            raise RuntimeError('WH1-DET V8: kein wiederverwendbares EHDO-Designmodell')
+        v,ind=_selected(data)
+        S=len(list(model.wh_sources))
+        if ind['source_input'].shape[0] != S:
+            raise RuntimeError('WH1-DET V8: Anzahl der Industriequellen hat sich geaendert')
+        wp_source,areas,direct_by_source,spec=_design_coefficients(
+            v,ind,model.wh_det_hour_map)
+        model.wh_hp_cap.set_value(v.wp_cap_kW if v.wp_kind=='normal' else 0.)
+        model.wh_dual_cap.set_value(v.wp_cap_kW if v.wp_kind=='dual' else 0.)
+        model.wh_det_is_dual.set_value(int(v.wp_kind=='dual'))
+        model.wh_hx_annual_cost.set_value(float(v.annual_hx_cost_EUR_a))
+        for s in model.wh_sources:
+            model.wh_hx_area[s].set_value(float(areas[int(s)]))
+            model.wh_det_normal_source[s].set_value(
+                int(v.wp_kind=='normal' and int(s)==wp_source))
+            model.wh_det_dual_source[s].set_value(
+                int(v.wp_kind=='dual' and int(s)==wp_source))
+        for key,hour in model.wh_det_hour_map.items():
+            maxq,loss,demand,frac,electric,air=spec[key]
+            model.wh_det_max[key].set_value(maxq)
+            model.wh_det_el[key].set_value(electric)
+            model.wh_det_frac[key].set_value(frac)
+            model.wh_det_air[key].set_value(int(air))
+            model.wh_dual_mode[key].set_value(int(air))
+            for s in model.wh_sources:
+                model.wh_det_direct_sources[(s,)+key].set_value(
+                    float(direct_by_source[int(s),hour]))
+        model.wh_det_spec=spec
+        model.wh_det_variant=v
+        model.wh_det_variant_id=v.id
         print(f'[WH1-DET] EHDO {v.id}: HX={v.hx_area_m2:.2f} m2, '
               f'WP={v.wp_cap_kW:.1f} kW, Angebotmax={max(v.heat_max_kW):.1f} kW')
         return ind
@@ -1873,6 +2206,7 @@ def _init_runner():
     from pathlib import Path
     import shutil
     import warnings
+    from time import perf_counter
 
     vmod = _varianten
     bnd = _bounds
@@ -1940,7 +2274,7 @@ def _init_runner():
             writer.writerows(skipped)
 
 
-    def run_all(data,devs,param,dem,result_dict,run_single):
+    def run_all(data,devs,param,dem,result_dict,run_single, *, pilot_candidates=None):
         """Call-Back run_single(data,devs,param,dem,new_result) loest EINEN EHDO-Lauf.
 
         Verwendet dieselben geclusterten Netz-/Nachfragedaten fuer jeden Fall.
@@ -1985,6 +2319,18 @@ def _init_runner():
               f'{len(candidates)} unabhaengige EHDO-Kandidaten.')
         if TEST_MAX_VARIANTS is not None:
             candidates=candidates[:int(TEST_MAX_VARIANTS)]
+        if pilot_candidates is not None:
+            selection = set(pilot_candidates)
+            selected = [variant for variant in candidates if variant.id in selection]
+            if (
+                len(selection) != len(pilot_candidates)
+                or len(selected) != len(selection)
+                or not selected
+                or selected[0] is not candidates[0]
+            ):
+                raise ValueError("Invalid local EHDO pilot candidate subset")
+            candidates = selected
+        full_catalog = TEST_MAX_VARIANTS is None and pilot_candidates is None
         if not candidates:
             raise ValueError('WH1-DET: keine technischen Varianten erzeugt')
         root=Path('optimization_results')/'wh1_deterministische_varianten'
@@ -1992,23 +2338,54 @@ def _init_runner():
         if os.environ.get('WH1_DET_DIAG_ONLY','0')=='1':
             rows=[dict(v.summary(),status='nur_thermik') for v in candidates]
             _write_report(root,rows,None,aliases,expected_count=len(candidates),
-                          full_catalog=TEST_MAX_VARIANTS is None)
+                          full_catalog=full_catalog)
             print(f'[WH1-DET] Thermische Diagnosedaten ohne EHDO unter {root}')
             raise SystemExit(0)
+        store = getattr(data, "_e8_checkpoint_store", None)
+        catalog_record = None
+        if store is not None:
+            catalog = {
+                "candidates": [variant.id for variant in candidates],
+                "aliases": list(aliases),
+                "full_catalog": full_catalog,
+            }
+            catalog_spec = StageSpec(
+                "ehdo_catalog", catalog, {}, checkpoints.source_digests("ehdo_candidate"),
+            )
+            catalog_record = store.commit(catalog_spec, catalog)
         rows=[];best=None;best_cost=float('inf');best_result=None
         saved_sol=None
+        # Ein EHDO-Modell gehoert ausschliesslich diesem run_all()-Aufruf.
+        # Nach Run-Ende freigeben, auch bei abgebrochenem Zertifikat.
+        ind.pop('_det_ehdo_reuse_cache',None)
         print(f'[WH1-DET] {len(candidates)} unterschiedliche Varianten '
               '(Einzelquellen, Mehrquellen + Baseline).')
         print(f'[WH1-BND] Gemeinsames Ziel: {bnd.GLOBAL_REL_GAP:.1%} Gap; '
               'Konfigurationen nach vorhandener Dublettenerkennung.')
+        from districtgenerator.functions.ehdo_local_appsi import LocalAppsi, local_mode
+
+        mode = local_mode()
+        session = (
+            LocalAppsi(mode, tuple(variant.id for variant in candidates))
+            if mode in {"standard", "sampled", "strict"} else None
+        )
         try:
             for idx,variant in enumerate(candidates,1):
                 ind['det_selected']=variant
+                ind.pop('_det_last_prep_s',None)
                 row=variant.summary()
                 print(f'[WH1-DET] EHDO {idx}/{len(candidates)}: {variant.id} ...')
+                bc = None
+                unit = {"ordinal": idx, "candidate": variant.id}
+                candidate_started = perf_counter()
                 try:
                     incumbent = best_cost if best is not None else None
                     with bnd.bound_context(variant.id, incumbent) as bc:
+                        bc.checkpoint = store
+                        bc.checkpoint_unit = unit
+                        bc.checkpoint_catalog = catalog_record
+                        bc.local_appsi = session
+                        bc.local_mode = mode
                         candidate_result=run_single(
                             data,devs,param,dem,copy.deepcopy(result_dict))
                     if not isinstance(candidate_result,dict):
@@ -2046,6 +2423,8 @@ def _init_runner():
                                solver_termination=exc.termination)
                     print(f'[WH1-BND] {variant.id}: nachgewiesen unzulaessig.')
                 except bnd.CandidateUnresolved as exc:
+                    if store is not None and exc.lower_bound_EUR_a is None:
+                        checkpoints.attempt(store, "ehdo_candidate", unit, "unresolved", exc)
                     row.update(status='bound_only_unresolved',
                                lower_bound_EUR_a=exc.lower_bound_EUR_a,
                                solver_termination=exc.termination,
@@ -2055,14 +2434,51 @@ def _init_runner():
                 except (KeyboardInterrupt,SystemExit):
                     raise
                 except Exception as exc:
+                    if store is not None:
+                        checkpoints.attempt(
+                            store, "ehdo_candidate", unit, checkpoints.failure_category(exc), exc,
+                        )
+                    # The remote adapter reports budget exhaustion as RuntimeError.
+                    # Further variants require the same exhausted broker budget.
+                    if isinstance(exc, RuntimeError) and str(exc).startswith(
+                        "Remote solver request failed: BUDGET_EXCEEDED ("
+                    ):
+                        raise
                     # Ohne endliche Schranke auch kein mathematischer Nachweis.
                     row.update(status='fehler', lower_bound_EUR_a=None,
                                error=f'{type(exc).__name__}: {exc}')
                     print(f'[WH1-DET] {variant.id}: {row["error"]}')
+                if bc is not None and bc.checkpoint_spec is not None:
+                    decision = {
+                        "status": row["status"],
+                        "tac_exact_EUR_a": row.get("ehdo_tac_EUR_a"),
+                        "lower_bound_EUR_a": row.get("lower_bound_EUR_a"),
+                    }
+                    if bc.restored and bc.evidence["decision"] != decision:
+                        raise RuntimeError("Restored EHDO candidate decision differs from evidence")
+                    usable = (decision["status"] == "infeasible_certified"
+                              or decision["lower_bound_EUR_a"] is not None)
+                    if usable and bc.evidence is not None and not bc.restored:
+                        bc.evidence["decision"] = decision
+                        commit_started = perf_counter()
+                        store.commit(bc.checkpoint_spec, bc.evidence, replace=bc.replace_checkpoint)
+                        if mode != "legacy":
+                            row["checkpoint_commit_s"] = perf_counter() - commit_started
+                if mode != "legacy":
+                    row["candidate_wall_s"] = perf_counter() - candidate_started
+                    if bc is not None:
+                        if bc.local_timings is not None:
+                            row.update(bc.local_timings)
+                        row["checkpoint_hit"] = bc.restored
+                        row["effective_solver_options"] = bc.local_options
+                        if bc.restored or bc.solver_runtime_s is not None:
+                            row["solver_runtime_s"] = 0.0 if bc.restored else bc.solver_runtime_s
+                if '_det_last_prep_s' in ind:
+                    row['model_preparation_s'] = float(ind.pop('_det_last_prep_s'))
                 rows.append(row)
                 _write_report(root,rows,best.id if best else None,aliases,
                               expected_count=len(candidates),
-                              full_catalog=TEST_MAX_VARIANTS is None)
+                              full_catalog=full_catalog)
             if best is None:
                 raise RuntimeError('WH1-DET: Keine gueltige EHDO-Incumbent-Loesung; '
                                    f'Diagnose: {root/"vergleich.json"}')
@@ -2078,9 +2494,11 @@ def _init_runner():
                     f'fehlende Schranken={sum(x is None for x in lbs)}). '
                     'Keine Uebernahme in Clusterbetrieb. '
                     f'Diagnose: {root/"vergleich.csv"}')
-            if TEST_MAX_VARIANTS is not None:
-                print('[WH1-BND] ACHTUNG: TEST_MAX_VARIANTS aktiv; '
+            if not full_catalog:
+                print('[WH1-BND] ACHTUNG: Katalog gekuerzt; '
                       'Zertifikat gilt nur fuer den gekuerzten Katalog!')
+            if store is not None and (saved_sol is None or not saved_sol.is_file()):
+                raise RuntimeError("Certified EHDO winner has no solution export")
             ind['det_selected']=best
             if saved_sol is not None and saved_sol.is_file():
                 shutil.copy2(saved_sol,
@@ -2091,7 +2509,13 @@ def _init_runner():
                         abs(float(row['ehdo_tac_EUR_a'])-best_cost)
                         <= TAC_TIE_ABS_EUR_A)
             equal_tac=[r['id'] for r in rows if r.get('tac_equal_best_within_cent')]
+            build_count = (1 if ind.get('_det_ehdo_reuse_cache') is not None
+                           else len(candidates))
+            print(f'[WH1-V8] Modellaufbauten im Variantenvergleich: {build_count}; '
+                  f'Gesamtzeit Aufbau/Updates: '
+                  f'{sum(r.get("model_preparation_s",0.0) for r in rows):.2f} s.')
             best_result.update(
+                industry_deterministic_ehdo_model_build_count=build_count,
                 industry_deterministic_variant_id=best.id,
                 industry_deterministic_variant=best.summary(),
                 industry_deterministic_variant_count=len(candidates),
@@ -2103,17 +2527,21 @@ def _init_runner():
                     for r in rows),
                 industry_deterministic_global_gap=float(gap) if gap is not None else None,
                 industry_deterministic_global_gap_certified=(
-                    gap is not None and gap <= bnd.GLOBAL_REL_GAP),
+                    full_catalog and gap is not None and gap <= bnd.GLOBAL_REL_GAP),
                 industry_deterministic_comparison_file=str(root/'vergleich.csv'))
             print(f'[WH1-DET] Beste gefundene Variante: {best.id}; '
                   f'EHDO-TAC={best_cost:.2f} EUR/a; '
                   f'globaler nachgewiesener Gap={100*gap:.3f} %.')
             _write_report(root,rows,best.id,aliases,expected_count=len(candidates),
-                          full_catalog=TEST_MAX_VARIANTS is None)
+                          full_catalog=full_catalog)
             return best_result
         except BaseException:
             ind.pop('det_selected',None)
             raise
+        finally:
+            ind.pop('_det_ehdo_reuse_cache',None)
+            if session is not None:
+                session.close()
     return _DetNamespace(**locals())
 _runner = _init_runner()
 del _init_runner
@@ -2142,7 +2570,9 @@ certified_gap = _bounds.certified_gap
 execute = _bounds.execute
 run_all = _runner.run_all
 add_design = _pyomo.add_design
+update_design = _pyomo.update_design
 add_operation = _pyomo.add_operation
 design_result = _pyomo.design_result
 operating_result = _pyomo.operating_result
+
 

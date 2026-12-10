@@ -4,9 +4,11 @@ from __future__ import division
 import pyomo.environ as pyo
 import numpy as np
 import districtgenerator.functions.solver_config as solver_config
+from districtgenerator.functions import e8_checkpoint_state as checkpoints
 import time
-import subprocess
 from pathlib import Path
+
+from districtgenerator.functions.e8_checkpoint import StageSpec, file_digest, fingerprint
 
 
 # Implementation of the k-medoids problem, as it is applied in
@@ -22,7 +24,7 @@ from pathlib import Path
 # pp. 506-519
 # Stable URL: http://www.jstor.org/stable/2283635
 
-def k_medoids(distances, number_clusters, timelimit=None, mipgap=None, pyomo_config=None):
+def k_medoids(distances, number_clusters, timelimit=None, mipgap=None, pyomo_config=None, *, checkpoint=None):
     """
     Solves the k-medoids clustering problem using Pyomo.
 
@@ -60,7 +62,10 @@ def k_medoids(distances, number_clusters, timelimit=None, mipgap=None, pyomo_con
     model_building_time = time.time() - start_time
 
     # Solve the model and extract results
-    r_y, r_x_transposed, r_obj = solve_model_and_extract_results(model, timelimit, mipgap, pyomo_config=pyomo_config)
+    checkpoint_options = {"checkpoint": checkpoint} if checkpoint is not None else {}
+    r_y, r_x_transposed, r_obj = solve_model_and_extract_results(
+        model, timelimit, mipgap, pyomo_config=pyomo_config, **checkpoint_options,
+    )
     model_solve_time = time.time() - start_time - model_building_time
 
     # Calculate total time
@@ -133,7 +138,7 @@ def build_model(model, distances, number_clusters):
     return model
 
 
-def solve_model_and_extract_results(model, timelimit=None, mipgap=None, pyomo_config=None):
+def solve_model_and_extract_results(model, timelimit=None, mipgap=None, pyomo_config=None, *, checkpoint=None):
     """
     Solve the k-medoids model and extract results.
 
@@ -162,11 +167,13 @@ def solve_model_and_extract_results(model, timelimit=None, mipgap=None, pyomo_co
 
     # Solve the model
     solver, specific_options = solver_config.create_solver(pyomo_config = pyomo_config, timelimit=timelimit, mipgap=mipgap)
-    results = solver.solve(model, tee=False, options=specific_options)
+    if checkpoint is None:
+        results = solver.solve(model, tee=False, options=specific_options)
+    else:
+        results = _solve_checkpointed(model, solver, specific_options, pyomo_config, *checkpoint)
 
     # Check if an optimal solution was found
-    if (results.solver.status == pyo.SolverStatus.ok) and (
-            results.solver.termination_condition == pyo.TerminationCondition.optimal):
+    if _optimal(results):
         # Extract the results if the solution is optimal
         r_x = np.array([[pyo.value(model.x[i, j]) for j in range(length)] for i in range(length)])
         r_y = np.array([pyo.value(model.y[j]) for j in range(length)])
@@ -180,3 +187,65 @@ def solve_model_and_extract_results(model, timelimit=None, mipgap=None, pyomo_co
         r_obj = -1
 
     return r_y, r_x.T, r_obj
+
+
+def _optimal(results):
+    return (
+        results is not None
+        and results.solver.status == pyo.SolverStatus.ok
+        and results.solver.termination_condition == pyo.TerminationCondition.optimal
+    )
+
+
+def _solve_checkpointed(model, solver, options, config, store, phase, periods=None):
+    """Reuse only optimal medoids for this exact model, under current host approval."""
+    stage = f"clustering_{phase}"
+    identity = checkpoints.solver_identity(config)
+    remote = identity["remote"]
+    if remote and not checkpoints.supports_remote_receipts(solver):
+        return solver.solve(model, tee=False, options=options)
+
+    parameters = {**solver.options, **options}
+    source_dir = Path(__file__).parent
+    spec = StageSpec(
+        stage,
+        {"model_sha256": checkpoints.model_digest(model, store.root), "periods": periods},
+        {"parameters_sha256": fingerprint(parameters), "solver": identity},
+        {filename: file_digest(source_dir / filename) for filename in (
+            "k_medoids.py", "clustering_medoid.py", "solver_config.py", "e8_checkpoint_state.py",
+        )},
+    )
+    cached = checkpoints.lookup(store, spec)
+    if cached is not None:
+        if remote:
+            restored = solver.restore_checkpoint_result(
+                model, cached.payload.get("receipt"), options=options, load_solutions=True,
+            )
+            if (_optimal(restored) and (receipt := checkpoints.read_remote_receipt(restored, spec))
+                    and receipt["solution_count"] > 0):
+                return restored
+        else:
+            try:
+                restored = checkpoints.restore_solver_evidence(cached.payload["evidence"])
+                if not _optimal(restored) or not cached.payload["primal"]["present"].all():
+                    raise ValueError("Incomplete clustering solution")
+                checkpoints.restore_primal(model, cached.payload["primal"])
+            except (ValueError, KeyError, TypeError, AttributeError) as error:
+                checkpoints.attempt(store, stage, {}, "corrupt_checkpoint", error)
+            else:
+                return restored
+
+    results = solver.solve(model, tee=False, options=options)
+    if _optimal(results):
+        if remote:
+            receipt = checkpoints.read_remote_receipt(results, spec)
+            payload = {"receipt": receipt} if receipt and receipt.get("solution_count", 0) > 0 else None
+        else:
+            primal = checkpoints.primal_state(model)
+            payload = (
+                {"evidence": checkpoints.solver_evidence(results, None), "primal": primal}
+                if primal["present"].all() else None
+            )
+        if payload is not None:
+            store.commit(spec, payload, replace=cached is not None)
+    return results

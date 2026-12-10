@@ -1,23 +1,35 @@
-# -*- coding: utf-8 -*-
+"""Design and evaluate the G20 district and export its energy certificate."""
 
-"""
-We reached the final step, to generate our first district: Generate demand profiles for our buildings.
-"""
+from pathlib import Path
 
-# Import classes of the districtgenerator to be able to use the district generator.
-from districtgenerator.classes import *
-import warnings
-#from districtgenerator.functions.industrie_optimierung_diagnose import pruefe_industrie_optimierung
-from districtgenerator.functions import industrie_optimierung_bridge as wh_bridge
+from districtgenerator.classes import Datahandler
+from districtgenerator.functions.e8_checkpoint import E8CheckpointStore, writer_lock
+from districtgenerator.functions.e8_pdf_checkpoint import export_certificate
+from districtgenerator.functions.ehdo_local_appsi import local_mode, local_mode_override
 
 
+def example8_scenario_evaluation(
+    *,
+    industry_settings: dict[str, str] | None = None,
+    checkpoint_dir: Path | None = None,
+    ehdo_solver_mode: str | None = None,
+):
+    """Run e8 with optional checkpoints and a per-run local EHDO solver choice."""
+    with local_mode_override(ehdo_solver_mode):
+        if ehdo_solver_mode == "lp-checkpoint" and local_mode() == "lp-checkpoint" and checkpoint_dir is None:
+            raise ValueError("ehdo_solver_mode='lp-checkpoint' requires checkpoint_dir")
+        return _run_scenario(industry_settings, checkpoint_dir)
 
-def example8_scenario_evaluation():
-    warnings.filterwarnings("ignore", category=FutureWarning)
 
-
+def _run_scenario(industry_settings, checkpoint_dir):
     # Initialize District
-    data = Datahandler(scenario_name = "district_F_seed_1_buildings_30_industrie_G62", env_path=".env.CONFIG.PAPER")
+    data = Datahandler(scenario_name = "district_F_seed_1_buildings_30_industrie_G20", env_path=".env.CONFIG.PAPER")
+
+    if data.pyomo_config["solver_name"] == "gurobi":
+        data.pyomo_config["solver_options"] = {
+            **data.pyomo_config["solver_options"],
+            "threads": 12,
+        }
 
     # We directly generate a complete district.
     # This includes the use of the EHDO tool to obtain an optimized energy central for neighborhoods.
@@ -33,23 +45,40 @@ def example8_scenario_evaluation():
     # .csv and .json data sources.
 
     topology_option = data.heat_grid_data["topology_option"]
+    if industry_settings is not None:
+        data.heat_grid_data["industrial_mode_settings"] = industry_settings.copy()
 
-    #wh_bridge.WH_HP_TEST_FIXED_KW = 0.0
+    if checkpoint_dir is None:
+        return _evaluate(data, topology_option)
 
+    scenario = data.scenario_name
+    if not isinstance(scenario, str):
+        raise ValueError("An e8 scenario name is required for checkpoints")
+    store = E8CheckpointStore(checkpoint_dir, scenario)
+    scratch_lock = Path.cwd() / "optimization_results" / ".e8-writer"
+    with writer_lock(scratch_lock), store.writer():
+        data._e8_checkpoint_store = store
+        try:
+            return _evaluate(data, topology_option)
+        finally:
+            del data._e8_checkpoint_store
+
+
+def _evaluate(data, topology_option):
     data.generateDistrictComplete(calcUserProfiles=False, saveUserProfiles=False, topology_option = topology_option, gen_cars=True)
 
     if getattr(data, "industry_optimization", None) is not None:
         capacities = data.centralDevices.get("capacities", {})
 
-    print("\n[WH1-CHECK] Auslegung der Industrie-Wärmepumpe:")
-    print(
-        "  Ausgelegte Leistung [kW]:",
-        capacities.get("industry_hp_capacity_kW", "NICHT VORHANDEN")
-    )
-    print(
-        "  Jährliche Kapazitätskosten [EUR/a]:",
-        capacities.get("industry_hp_annuity_EUR_a", "NICHT VORHANDEN")
-    )
+        print("\n[WH1-CHECK] Auslegung der Industrie-Wärmepumpe:")
+        print(
+            "  Ausgelegte Leistung [kW]:",
+            capacities.get("industry_hp_capacity_kW", "NICHT VORHANDEN")
+        )
+        print(
+            "  Jährliche Kapazitätskosten [EUR/a]:",
+            capacities.get("industry_hp_annuity_EUR_a", "NICHT VORHANDEN")
+        )
 
     # Calculation of the devices' optimal operation
     data.optimizationClusters()
@@ -64,12 +93,19 @@ def example8_scenario_evaluation():
     data.calculateKPIs()
 
     # Create a certificate (PDF) which summarizes the district parameters and calculated KPIs
-    data.KPIs.create_certificate(data=data, result_path=data.resultPath)
+    if data.KPIs is None:
+        raise RuntimeError("Scenario evaluation did not create KPI results.")
+    export_certificate(data)
     print("Congratulations! You calculated an optimized device operation for the selected neighborhood!")
     return data
 
 
 if __name__ == '__main__':
-    data = example8_scenario_evaluation()
+    # None uses the run configuration. Set one of: "legacy", "lp-checkpoint",
+    # "standard", "sampled", "strict". The LP checkpoint mode requires a directory.
+    data = example8_scenario_evaluation(
+        ehdo_solver_mode="legacy",
+        checkpoint_dir=None,  # Example: Path("optimization_results/e8_checkpoints")
+    )
 
 

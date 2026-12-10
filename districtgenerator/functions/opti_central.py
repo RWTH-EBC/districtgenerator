@@ -8,6 +8,7 @@ import os
 from io import StringIO
 import time
 import districtgenerator.functions.solver_config as solver_config
+from districtgenerator.functions import e8_checkpoint_state as checkpoints
 from districtgenerator.functions import industrie_optimierung_bridge as industrie_opt
 from datetime import datetime
 import logging
@@ -104,7 +105,11 @@ def run_opti_central(data, year, cluster, sim_ecoData):
     model_building_time = time.time() - start_time
     print(f"Pyomo model built successfully in {model_building_time:.2f} seconds.")
     # solve the model and extract results
-    results_dict = solve_model_and_extract_results(model=model, data=data, year=year, cluster=cluster)
+    store = getattr(data, "_e8_checkpoint_store", None)
+    if store is None:
+        results_dict = solve_model_and_extract_results(model=model, data=data, year=year, cluster=cluster)
+    else:
+        results_dict = _checkpointed_operation(store, model, data, year, cluster)
     model_solve_time = time.time() - start_time - model_building_time
     if results_dict is not None:
         print(f"Model solved to optimality in {model_solve_time:.2f} seconds.")
@@ -113,6 +118,63 @@ def run_opti_central(data, year, cluster, sim_ecoData):
 
 
     return results_dict
+
+def _checkpointed_operation(store, model, data, year, cluster):
+    unit = {"year": int(year), "cluster": int(cluster)}
+    config = data.pyomo_config
+    remote = checkpoints.solver_identity(config)["remote"]
+    solver_run = None
+    if remote:
+        solver_run = solver_config.create_solver(pyomo_config=config)
+        solver, options = solver_run
+        if not checkpoints.supports_remote_receipts(solver):
+            return solve_model_and_extract_results(
+                model=model, data=data, year=year, cluster=cluster, solver_run=solver_run,
+            )
+        parameters = {**solver.options, **options}
+    else:
+        parameters = solver_config._map_options(config["solver_name"], config["solver_options"])
+    ev_mapping, _ = _get_vehicle_mapping(data.district, len(data.district))
+    extraction = {
+        "buildings": [item.get("unique_name") for item in data.district],
+        "vehicles": [{key: value for key, value in vehicle.items() if key != "profile_data"}
+                     for vehicle in ev_mapping],
+        "time": {key: data.time[key] for key in ("clusterLength", "timeResolution", "dataResolution")},
+        "variant": getattr(model, "wh_det_variant_id", None),
+    }
+    try:
+        spec = checkpoints.solve_spec(
+            store, "operation", model, {**unit, "extraction": extraction}, config, parameters,
+        )
+        cached = checkpoints.lookup(store, spec)
+        if cached is not None:
+            if not remote:
+                return cached.payload
+            restored = solver.restore_checkpoint_result(
+                model, cached.payload.get("receipt"), options=options, load_solutions=True,
+            )
+            if (restored is not None
+                    and restored.solver.termination_condition == pyo.TerminationCondition.optimal
+                    and (receipt := checkpoints.read_remote_receipt(restored, spec))
+                    and receipt["solution_count"] > 0):
+                return _extract_operation_result(model, data)
+
+        remote_results = []
+        solve_kwargs = {"solver_run": solver_run, "receipt_sink": remote_results.append} if remote else {}
+        result = solve_model_and_extract_results(model=model, data=data, year=year, cluster=cluster, **solve_kwargs)
+        if result is None:
+            checkpoints.attempt(store, "operation", unit, "unresolved", RuntimeError())
+        elif not remote:
+            store.commit(spec, result)
+        elif remote_results:
+            receipt = checkpoints.read_remote_receipt(remote_results[0], spec)
+            if receipt is not None and receipt.get("solution_count", 0) > 0:
+                store.commit(spec, {"receipt": receipt}, replace=cached is not None)
+        return result
+    except Exception as error:
+        checkpoints.attempt(store, "operation", unit, checkpoints.failure_category(error), error)
+        raise
+
 
 def build_model(model, data, year, cluster, sim_ecoData):
     """
@@ -1797,7 +1859,7 @@ def build_model(model, data, year, cluster, sim_ecoData):
     return model
 
 
-def solve_model_and_extract_results(model, data, year, cluster):
+def solve_model_and_extract_results(model, data, year, cluster, *, solver_run=None, receipt_sink=None):
     """
     Solves the Pyomo model and extracts results in the same format as the original Gurobi code.
     """
@@ -1808,11 +1870,15 @@ def solve_model_and_extract_results(model, data, year, cluster):
 
     model_name = f"opti_central_model_year_{year}_cluster_{cluster}"
 
+    solver_kwargs = {"solver_run": solver_run} if solver_run is not None else {}
     results = solver_config.execute_and_diagnose(model = model,
                                    pyomo_config = data.pyomo_config,
                                    model_name = model_name,
-                                   result_dir = result_dir)
+                                   result_dir = result_dir,
+                                   **solver_kwargs)
 
+    if receipt_sink is not None:
+        receipt_sink(results)
     if results.solver.termination_condition != pyo.TerminationCondition.optimal:
         return None
 
@@ -1820,7 +1886,11 @@ def solve_model_and_extract_results(model, data, year, cluster):
                                       model_name = model_name,
                                       result_dir = result_dir)
 
-    # Extract results
+    return _extract_operation_result(model, data)
+
+
+def _extract_operation_result(model, data):
+    """Project the current model primal into scientific operation results."""
     timeData = data.time
     time_steps = range(int(timeData["clusterLength"] / timeData["timeResolution"]))
     dt = timeData["timeResolution"] / timeData["dataResolution"]

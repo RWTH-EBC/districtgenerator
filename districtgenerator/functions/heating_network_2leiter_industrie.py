@@ -1013,7 +1013,7 @@ def _plot_industry_topology(data, folder: Path):
     plt.close(fig)
 
 
-def plot_industry_network_after_optimization(data):
+def plot_industry_network_after_optimization(data, *, output_root=None, result_sink=None):
     """Visualisiert optimierte Clusterwochen hydraulisch, ohne das Netz zu verändern.
 
     Jahreskarten sind mit den Clusterhäufigkeiten gewichtet; sie sind
@@ -1063,6 +1063,8 @@ def plot_industry_network_after_optimization(data):
     root = (Path(data.resultPath) / 'network' /
             f'{data.scenario_name}_road_2leiter_industrie' /
             'nach_betriebsoptimierung')
+    if output_root is not None:
+        root = output_root
     root.mkdir(parents=True, exist_ok=True)
 
     def _series(wh, field, n, *, divide=1000.0):
@@ -1185,6 +1187,7 @@ def plot_industry_network_after_optimization(data):
         annual = dict(direct_MWh=0.0, hp_heat_MWh=0.0, gross_MWh=0.0,
                       net_MWh=0.0, connection_loss_MWh=0.0,
                       pump_EH_MWh=0.0, pump_WH_MWh=0.0)
+        cluster_state = {}
         example = None
         example_gross = -1.0
         profile_parts = {name: [] for name in profile_tolerance}
@@ -1282,6 +1285,20 @@ def plot_industry_network_after_optimization(data):
                 np.asarray(p_week['P_pump_EH_W'], dtype=float).copy()/1000.0)
             profile_parts['pump_WH_kW'].append(
                 np.asarray(p_week['P_pump_WH_W'], dtype=float).copy()/1000.0)
+
+            if result_sink is not None:
+                cluster_state[c] = {
+                    "medoid": medoid, "weight": weight,
+                    "delta_temperature_K": delta_t.copy(),
+                    "mass_flow_EH_kg_s": m_eh, "mass_flow_WH_kg_s": m_wh,
+                    "pump_EH_W": p_week["P_pump_EH_W"], "pump_WH_W": p_week["P_pump_WH_W"],
+                    "pump_head_EH_Pa": p_week["dp_pump_EH_Pa"],
+                    "pump_head_WH_Pa": p_week["dp_pump_WH_Pa"],
+                    "connection_loss_kW": connection_loss_kW,
+                    "network_loss_kW": week.heat_grid_data["total_losses_heating_network"],
+                    "signed_pipe_flow_m3_s": {pid: pipe["flow"] for pid, pipe in week.pipeline.items()},
+                    "pipe_heat_loss_kW": {pid: pipe["heat_loss_pipe"] for pid, pipe in week.pipeline.items()},
+                }
 
             # Stündliche Belastungen der optimierten repräsentativen Woche.
             for pipe_id, p in week.pipeline.items():
@@ -1400,6 +1417,13 @@ def plot_industry_network_after_optimization(data):
                 item.update(group='stundenprofil', field=key)
                 details.append(item)
             make_plots = any(item['over_5_percent'] for item in details)
+
+        if result_sink is not None:
+            result_sink[year] = {
+                "clusters": cluster_state, "annual": annual, "pipe_totals": accum,
+                "profiles": profiles, "plots_created": bool(make_plots),
+                "comparison": details,
+            }
 
         triggers = [f"{item['group']}.{item['field']}"
                     + (f" (Rohr {item['pipe_id']})" if 'pipe_id' in item else '')
@@ -1520,6 +1544,7 @@ def plot_industry_network_after_optimization(data):
 
 def network_2leiter_industrie(
         data, *, heat_mode=None, dispatch_mode=None,
+        tes_mode=None, eh_peak_reserve_mode=None, dualsource_mode=None,
         optimized_direct_kW=None, optimized_hp_kW=None,
         hp_eta_carnot=None, hp_max_output_kw=None,
         direct_approach_K=None,
@@ -1532,9 +1557,11 @@ def network_2leiter_industrie(
     Re-run with optimized_direct_kW / optimized_hp_kW after optimization.
     """
     mode_heat, mode_dispatch = resolve_industry_modes(heat_mode, dispatch_mode)
-    tes_enabled = (_choose_setting(None, INDUSTRY_TES_MODE, 'tes') == 'on')
-    eh_peak_reserve_enabled = _choose_setting(None, INDUSTRY_EH_PEAK_RESERVE_MODE, 'eh_peak') == 'on'
-    dual_allowed = (_choose_setting(None, INDUSTRY_DUALSOURCE_MODE, 'dual') == 'on')
+    tes_enabled = _choose_setting(tes_mode, INDUSTRY_TES_MODE, "tes") == "on"
+    eh_peak_reserve_enabled = (
+        _choose_setting(eh_peak_reserve_mode, INDUSTRY_EH_PEAK_RESERVE_MODE, "eh_peak") == "on"
+    )
+    dual_allowed = _choose_setting(dualsource_mode, INDUSTRY_DUALSOURCE_MODE, "dual") == "on"
     if dual_allowed and not (mode_heat == 'all_sources_hp' and mode_dispatch == 'optimizer'):
         raise ValueError('DualSource-WP erfordert Temperaturvariante 2 und Einsatzstrategie 2 (optimizer).')
     eta = INDUSTRY_HP_ETA_CARNOT if hp_eta_carnot is None else float(hp_eta_carnot)
