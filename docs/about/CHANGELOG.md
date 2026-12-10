@@ -21,6 +21,9 @@
 - 5R1C floor towards the ground (#181, changes results of the 5R1C model): temperature correction factor
   F_x = 0.8 (DIN/TS 18599-2, Table 6, footnote a) instead of 1. The former formula after ISO 13370 used identical
   constants in numerator and denominator. The design heat load (DIN/TS 12831-1) and the 7R2C model are unchanged
+- Design heat load at the design indoor temperature (#181, changes results): `calcHeatLoad` (design, bivalent and
+  heat limit) uses `T_set_min` of the config (20 °C, DIN/TS 12831-1, Table 32) instead of the occupant setpoint;
+  the heat load of unrenovated residential buildings rises by about 10 %
 - Logging: all messages of the package use the `logging` module instead of `print()`; the package only adds a
   `NullHandler` and prints nothing unless logging is set up
 - New `districtgenerator.setup_logging(level, log_file)` for colored console output and a log file (by default

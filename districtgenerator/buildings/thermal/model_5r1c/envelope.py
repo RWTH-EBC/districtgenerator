@@ -119,6 +119,9 @@ class Envelope:
         self.c_p_air = self.physics["c_p_air"]  # [J/kgK]
         self.rho_air = self.physics["rho_air"]  # [kg/m3]
         self.T_set_min = self.design_building_data["T_set_min"]
+        # Design indoor temperature of the heat load (DIN/TS 12831-1, Table 32: 20 °C for living rooms); unlike
+        # T_set_min it is not adjusted to the occupant behaviour
+        self.T_design_heating = self.design_building_data["T_set_min"]
         self.T_set_min_night = self.design_building_data["T_set_min_night"]
         self.T_set_min_free_day = self.design_building_data["T_set_min_free_day"]
         self.T_set_max = self.design_building_data["T_set_max"]
@@ -830,12 +833,12 @@ class Envelope:
         # Correction factor for annual fluctuation of the outdoor temperature (fθann) [DIN/TS 12831-1, 4.3.1]
         f_g1 = 1.45
         # Reduction factor (fix,k) [DIN EN 12831-1, 6.3.2.5 and table 7]
-        f_g2 = (self.T_set_min - site["T_me"]) / (self.T_set_min - site["T_ne"])
+        f_g2 = (self.T_design_heating - site["T_me"]) / (self.T_design_heating - site["T_ne"])
         # influence of groundwater neglected [DIN/TS 12831-1, 4.3.1]
         G_w = 1.0
         try:
             if method == "design":
-                Q_nHC = (H["envelope_air"] + H["vent"] + (H["floor"] * f_g1 * f_g2 * G_w)) * (self.T_set_min - site["T_ne"])
+                Q_nHC = (H["envelope_air"] + H["vent"] + (H["floor"] * f_g1 * f_g2 * G_w)) * (self.T_design_heating - site["T_ne"])
                 if night_setback == 1:
                     # Q_hu: Heating-up power (W) to cover the additional load after a night setback,
                     # based on a standard factor (20 W/m² as per DIN/TS 12831)
@@ -843,10 +846,10 @@ class Envelope:
                     Q_nHC += Q_hu
 
             if method == "bivalent":
-                Q_nHC = (H["envelope_air"] + H["vent"] + (H["floor"] * f_g1 * f_g2 * G_w)) * (self.T_set_min - self.T_bivalent)
+                Q_nHC = (H["envelope_air"] + H["vent"] + (H["floor"] * f_g1 * f_g2 * G_w)) * (self.T_design_heating - self.T_bivalent)
 
             if method == "heatlimit":
-                Q_nHC = (H["envelope_air"] + H["vent"] + (H["floor"] * f_g1 * f_g2 * G_w)) * (self.T_set_min - self.T_heatlimit)
+                Q_nHC = (H["envelope_air"] + H["vent"] + (H["floor"] * f_g1 * f_g2 * G_w)) * (self.T_design_heating - self.T_heatlimit)
         except ValueError:
             raise ValueError(f"Method '{method}' not implemented for heating load calculation. Use 'design', 'bivalent' or 'heatlimit'.")
         except KeyError as e:
