@@ -217,8 +217,13 @@ def validate_scenario(scenario, building_types, retrofit_levels, construction_ty
                 warn_if_implausible("gamma_PV", value, number)
 
         f_pv1, f_pv2 = _as_number(features.get("f_PV1")), _as_number(features.get("f_PV2"))
-        if f_pv1 is not None and f_pv2 is not None and 0 <= f_pv1 <= 1 and 0 <= f_pv2 <= 1 and f_pv1 + f_pv2 > 1:
+        f_stc = _as_number(features.get("f_STC"))
+        in_range = [f is not None and 0 <= f <= 1 for f in (f_pv1, f_pv2, f_stc)]
+        if in_range[0] and in_range[1] and f_pv1 + f_pv2 > 1:
             error("f_PV1 + f_PV2", round(f_pv1 + f_pv2, 6), "f_PV1 + f_PV2 <= 1")
+        elif all(in_range) and f_pv1 + f_pv2 + f_stc > 1:
+            # PV and solar thermal share the same roof area (building_energy_system.py)
+            error("f_PV1 + f_PV2 + f_STC", round(f_pv1 + f_pv2 + f_stc, 6), "f_PV1 + f_PV2 + f_STC <= 1")
 
         heater = check("heater")
         if heater is not None:
