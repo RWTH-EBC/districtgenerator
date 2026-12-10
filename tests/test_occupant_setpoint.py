@@ -132,6 +132,31 @@ class TestEnvelopeSetpoint(unittest.TestCase):
                 self.assertLessEqual(mfh.partially_heated_portion, 0.30)
 
 
+class TestFloorFactor5R1C(unittest.TestCase):
+    """The 5R1C model reduces the floor losses with F_x = 0.8 (DIN/TS 18599-2, Table 6, footnote a)."""
+
+    def test_floor_factor_in_transmission(self):
+        prj = Project()
+        prj.add_residential(name="ResidentialBuildingTabula", geometry_data="tabula_de_single_family_house",
+                            construction_data="tabula_de_standard", year_of_construction=1970,
+                            number_of_floors=2, height_of_floors=2.5, net_leased_area=140)
+        params = {"id": 0, "id_teaser": 0, "year": 1970, "retrofit": 0, "building": "SFH"}
+        env = thermal.get_envelope_class("5R1C")(prj=prj, building_params=params,
+                                                 construction_data="tabula_de_standard",
+                                                 physics=PhysicsConfig().__dict__, design_building_data=BLDGS)
+        steps = 3
+        env.calcNormativeProperties(np.zeros((5, steps)), np.zeros(steps))
+
+        self.assertAlmostEqual(env.b_floor, 0.8)
+        np.testing.assert_allclose(env.b_tr["floor"], 0.8)
+        np.testing.assert_allclose(env.b_tr["wall"], 1.0)
+        expected = (env.A["opaque"]["wall"] * env.U["opaque"]["wall"]
+                    + env.A["opaque"]["roof"] * env.U["opaque"]["roof"]
+                    + 0.8 * env.A["opaque"]["floor"] * env.U["opaque"]["floor"])
+        for t in range(steps):
+            self.assertAlmostEqual(env.H_tr_em[t], expected)
+
+
 class TestPlausibilityUBA(unittest.TestCase):
     """
     Plausibility of the occupant setpoints against the findings of UBA (2022), chapter 3.1.

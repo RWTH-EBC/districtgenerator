@@ -1194,19 +1194,10 @@ class Envelope:
 
         self.H_tr_ms = sum(self.A["opaque"][x] for x in self.opaque) * self.h_ms
 
-        # matching coefficient for thermal transmittance coefficient
-        # if temperature is unequal to T_e, otherwise = 1
-        # Assumption: Constant annual heat flow through ground
-        # (ISO 13370 A.5 p 25 eq. A8)
-        T_e_mon = 9.71  # monthly mean outside temperature
-        T_i_appr = 22.917  # monthly approximated room temperature
-
-        T_i_year = 22.917  # annual mean indoor temperature
-        T_e_year = 9.71  # annual mean outside temperature
-
-        # ground p.44 ISO 13790
-        # Heating period from October until May (important for T_i_appr)
-        self.b_floor = (T_i_year - T_e_year) / (T_i_appr - T_e_mon)
+        # Temperature correction factor of the floor towards the ground: simplified value F_x = 0.8 for the lower
+        # building boundary (DIN/TS 18599-2:2025-10, table 6, footnote a), the same value as in H'T.
+        # The former formula after ISO 13370 A.5 used identical constants in numerator and denominator and gave 1.
+        self.b_floor = occupant_setpoint.F_X_GROUND
 
         self.b_tr = {"wall": np.ones(len(SunRad[0])),
                      "roof": np.ones(len(SunRad[0])),
