@@ -251,7 +251,7 @@ def design_decentral_devices(data, saveGenerationProfiles=True):
      time settings, physical constants, device parameters, and output paths.
     saveGenerationProfiles : bool, optional
         If True (default), write each building's PV and STC power profiles in W
-        as semicolon-separated CSV files beneath ``data.resultPath/generation``.
+        as semicolon-separated CSV files in ``data.generation_path``.
 
     Returns
     -------
@@ -299,7 +299,7 @@ def design_decentral_devices(data, saveGenerationProfiles=True):
 
         # optionally save generation profiles
         if saveGenerationProfiles == True:
-            generation_path = os.path.join(data.resultPath, 'generation')
+            generation_path = data.generation_path
             os.makedirs(generation_path, exist_ok=True)
             np.savetxt(os.path.join(generation_path, 'decentralPV_' + building["unique_name"] + '.csv'),
                        building["user"].generationPV,

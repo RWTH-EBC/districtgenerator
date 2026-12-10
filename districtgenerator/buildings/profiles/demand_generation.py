@@ -4,7 +4,6 @@ Generation of the demand profiles of all buildings, sequentially, in threads or 
 import contextlib
 import logging
 import multiprocessing as mp
-import os
 import time
 import warnings
 from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor, as_completed
@@ -31,13 +30,13 @@ def demand_context(data):
     Returns
     -------
     dict
-        Site, calendar, time and device data, result path and random settings.
+        Site, calendar, time and device data, demand folder and random settings.
     """
     return {"site": data.site,
             "calendar": data.calendar,
             "time": data.time,
             "decentral_device_data": data.decentral_device_data,
-            "resultPath": data.resultPath,
+            "demands_path": data.demands_path,
             "initial_day": data.initial_day,
             "random_seed": data.random_seed,
             "flat_parallelization": data.flat_parallelization,
@@ -58,7 +57,7 @@ def run_demand_worker(context, building, calcUserProfiles, saveUserProfiles, gen
     ----------
     context : dict
         Picklable subset of Datahandler state (site, calendar, time,
-        decentral_device_data, resultPath, initial_day, design_building_data).
+        decentral_device_data, demands_path, initial_day, design_building_data).
     building : dict
         Single building entry from self.district.
     calcUserProfiles : bool
@@ -77,9 +76,8 @@ def run_demand_worker(context, building, calcUserProfiles, saveUserProfiles, gen
     calendar = context["calendar"]
     time_cfg = context["time"]
     decentral_device_data = context["decentral_device_data"]
-    resultPath = context["resultPath"]
+    demands_path = context["demands_path"]
     initial_day = context["initial_day"]
-    demands_path = os.path.join(resultPath, 'demands')
 
     if calcUserProfiles:
         building["user"].calcProfiles(site=site,
