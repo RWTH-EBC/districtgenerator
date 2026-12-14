@@ -99,6 +99,14 @@ districtgenerator.buildings.thermal.model_four_elements.simulation
    :undoc-members:
    :show-inheritance:
 
+districtgenerator.buildings.thermal.occupant_setpoint
+-----------------------------------------------------
+
+.. automodule:: districtgenerator.buildings.thermal.occupant_setpoint
+   :members:
+   :undoc-members:
+   :show-inheritance:
+
 districtgenerator.buildings.thermal.vdi6007_common
 --------------------------------------------------
 
@@ -127,6 +135,14 @@ districtgenerator.buildings.typology.residential
 ------------------------------------------------
 
 .. automodule:: districtgenerator.buildings.typology.residential
+   :members:
+   :undoc-members:
+   :show-inheritance:
+
+districtgenerator.buildings.typology.retrofit_components
+--------------------------------------------------------
+
+.. automodule:: districtgenerator.buildings.typology.retrofit_components
    :members:
    :undoc-members:
    :show-inheritance:

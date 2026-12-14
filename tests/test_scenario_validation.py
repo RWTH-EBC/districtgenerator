@@ -141,6 +141,26 @@ class TestLoadScenario(unittest.TestCase):
                 warnings.simplefilter("error")
                 load_scenario(SCENARIOS_DIR, name)
 
+    def test_spaces_around_delimiters_are_ignored(self):
+        from districtgenerator.buildings.district import load_scenario
+        header = list(VALID_ROW) + ["position", "retrofit_wall"]
+        rows = [["0", "SFH", "1970", "0", "2", "0", "140", "HP", "", "0", "", "0", "35", "1", "0.2", "0.2", "0",
+                 "0", "on_demand", "(12.3, 45.6)", "1"],
+                ["1", "MFH+RETAIL", "1980", "0", "2", "0", "600", "BOI", "EH_DHW", "0", "", "0", "35", "0", "0.2",
+                 "0.2", "0", "0", "on_demand", "(1.0, 2.0)", ""]]
+        with tempfile.TemporaryDirectory() as folder:
+            with open(os.path.join(folder, "clean.csv"), "w", encoding="utf-8") as file:
+                file.write("\n".join(";".join(row) for row in [header] + rows) + "\n")
+            # Columns aligned with spaces and tabs, Excel BOM
+            with open(os.path.join(folder, "padded.csv"), "w", encoding="utf-8-sig") as file:
+                file.write("\n".join(" " + " ;\t ".join(f"{v:<12}" for v in row) + "  "
+                                     for row in [header] + rows) + "\n")
+            clean = load_scenario(folder, "clean")
+            padded = load_scenario(folder, "padded")
+        pd.testing.assert_frame_equal(padded, clean)
+        self.assertEqual(clean.loc[0, "position"], (12.3, 45.6))
+        self.assertEqual(clean.loc[1, "building"], "MFH+RETAIL")
+
     def test_invalid_file_stops_with_message(self):
         from districtgenerator.buildings.district import load_scenario
         with tempfile.TemporaryDirectory() as folder:

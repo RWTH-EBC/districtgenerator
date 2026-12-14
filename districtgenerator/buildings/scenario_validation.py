@@ -11,6 +11,7 @@ from numbers import Real
 
 import pandas as pd
 
+from districtgenerator.buildings.typology.retrofit_components import COMPONENT_COLUMNS, PARTIAL_COLUMN
 from districtgenerator.buildings.building_data import OPTIONAL_BUILDING_DATA_COLUMNS
 from districtgenerator.buildings.roof_segments import ROOF_COLUMNS, roof_segments
 from districtgenerator.energy_systems.technologies import HEATING_CONCEPTS, get_heating_candidates
@@ -19,6 +20,8 @@ logger = logging.getLogger(__name__)
 
 REQUIRED_COLUMNS = ("id", "building", "year", "retrofit", "construction_type", "night_setback", "area", "heater",
                     "cooling", "EV", "f_TES", "f_BAT", "f_PV1", "f_PV2", "f_STC", "gamma_PV", "ev_charging")
+# Retrofit level per envelope component and random partial retrofit (residential buildings only)
+COMPONENT_RETROFIT_COLUMNS = tuple(COMPONENT_COLUMNS.values())
 # compas (aix-heat-dev): a scenario with the column f_PV needs no f_PV1/f_PV2. f_PV is the PV share for the
 # standard PV calculation; with roof segments (ROOF_COLUMNS) PV is placed on their net areas.
 PV_SIDE_COLUMNS = ("f_PV1", "f_PV2")
@@ -30,7 +33,7 @@ U_VALUE_COLUMNS = ("thermalTransmittanceFacade", "thermalTransmittanceWindow", "
 # Building data columns (floors, height, flats, occupants) are checked when the buildings are created:
 # invalid values are logged and replaced by estimates, see buildings/building_data.py
 OPTIONAL_COLUMNS = ("dhw_heater", "cooler", "position", "mean_drawoff_dhw", "fixed_floors", "gmlId") \
-    + OPTIONAL_BUILDING_DATA_COLUMNS + (COMPAS_PV_COLUMN,) + ROOF_COLUMNS + U_VALUE_COLUMNS
+    + OPTIONAL_BUILDING_DATA_COLUMNS + (COMPAS_PV_COLUMN,) + ROOF_COLUMNS + U_VALUE_COLUMNS + COMPONENT_RETROFIT_COLUMNS + (PARTIAL_COLUMN,)
 
 RESIDENTIAL_TYPES = ("SFH", "TH", "MFH", "AB")
 # Single heater values besides HEATING_CONCEPTS: district heating (DH) and local heat network (heat_grid)
@@ -122,6 +125,53 @@ def _check_heater(value):
     return None
 
 
+def _check_component_retrofit(features, error, retrofit_levels):
+    """
+    Check the combination of the component retrofit columns with building type and retrofit level.
+
+    The single values are checked with the other choices. Component levels and ``partial_retrofit = 1`` need a
+    residential building (or a mixed building with a residential part). ``partial_retrofit = 1`` needs
+    ``retrofit = 0`` and excludes the component columns.
+
+    ``retrofit`` is the lowest retrofit level of the envelope, because it sets the heating curve (supply
+    temperature): the heating system has to cover the weakest component. Component levels must therefore not be
+    lower than ``retrofit``, and if all component columns are set, at least one must equal ``retrofit``.
+    """
+    given = [column for column in COMPONENT_RETROFIT_COLUMNS
+             if column in features.index and not _is_missing(features[column])]
+    partial = _as_number(features.get(PARTIAL_COLUMN)) == 1
+    if not given and not partial:
+        return
+
+    parts = [part.strip() for part in str(features.get("building", "")).split("+")]
+    if not any(part in RESIDENTIAL_TYPES for part in parts):
+        for column in given + ([PARTIAL_COLUMN] if partial else []):
+            error(column, features[column], f"only for residential buildings ({', '.join(RESIDENTIAL_TYPES)}) "
+                                            f"or mixed buildings with a residential part")
+        return
+
+    if partial:
+        if _as_number(features.get("retrofit")) != 0:
+            error(PARTIAL_COLUMN, features[PARTIAL_COLUMN], "partial_retrofit = 1 only with retrofit = 0")
+        for column in given:
+            error(column, features[column], "empty if partial_retrofit = 1 (the components are drawn)")
+        return
+
+    # retrofit is the lowest level of the envelope (it sets the heating curve); invalid levels are reported above
+    building_level = _as_number(features.get("retrofit"))
+    if building_level not in retrofit_levels:
+        return
+    levels = {column: _as_number(features[column]) for column in given}
+    for column, level in levels.items():
+        if level in retrofit_levels and level < building_level:
+            error(column, features[column], f">= retrofit ({building_level:g}); retrofit is the lowest level of "
+                                            f"the envelope and sets the heating curve")
+    if len(given) == len(COMPONENT_RETROFIT_COLUMNS) and all(level in retrofit_levels and level > building_level
+                                                             for level in levels.values()):
+        error("retrofit", features["retrofit"], f"lowest component level ({min(levels.values()):g}) if all "
+                                                f"component columns are set")
+
+
 def validate_scenario(scenario, building_types, retrofit_levels, construction_types, scenario_name="scenario"):
     """
     Check the scenario file of a district before buildings and demands are generated.
@@ -178,6 +228,8 @@ def validate_scenario(scenario, building_types, retrofit_levels, construction_ty
         "construction_type": list(construction_types),
         "night_setback": list(SWITCHES),
         "cooling": list(SWITCHES),
+        PARTIAL_COLUMN: list(SWITCHES),
+        **{column: list(retrofit_levels) for column in COMPONENT_RETROFIT_COLUMNS},
     }
 
     for position, (_, features) in enumerate(scenario.iterrows()):
@@ -235,6 +287,8 @@ def validate_scenario(scenario, building_types, retrofit_levels, construction_ty
                 error("gamma_PV", value, "an azimuth angle in degrees (0 = south, east negative, west positive)")
             else:
                 warn_if_implausible("gamma_PV", value, number)
+
+        _check_component_retrofit(features, error, list(retrofit_levels))
 
         f_pv1, f_pv2 = _as_number(features.get("f_PV1")), _as_number(features.get("f_PV2"))
         if f_pv1 is not None and f_pv2 is not None and 0 <= f_pv1 <= 1 and 0 <= f_pv2 <= 1 and f_pv1 + f_pv2 > 1:
