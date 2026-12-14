@@ -8,10 +8,14 @@ transmission and ventilation parameters of the 5R1C substitution model.
 """
 
 import json
+import logging
 import os
 import numpy as np
 from teaser.project import Project
+from districtgenerator.buildings.thermal import occupant_setpoint
 from districtgenerator.buildings.typology.non_residential import GenericNonResidential, NonResidential
+
+logger = logging.getLogger(__name__)
 
 
 class Envelope:
@@ -26,6 +30,9 @@ class Envelope:
         Building parameters like construction year, retrofit.
     construction_data : string
         Building type.
+    component_construction_data : dict, optional
+        TEASER construction data per envelope component (keys "wall", "window", "roof", "floor"), e.g. for a
+        partial retrofit. Missing components use `construction_data`.
 
     Attributes
     ----------
@@ -41,7 +48,8 @@ class Envelope:
         SFH: single family house; TH: terraced house; MFH: multifamily house; AP: apartment block.
     """
 
-    def __init__(self, prj, building_params, construction_data, physics, design_building_data, SIA2024 = None):
+    def __init__(self, prj, building_params, construction_data, physics, design_building_data, SIA2024 = None,
+                 component_construction_data=None):
         """
         Constructor of Envelope class.
 
@@ -67,6 +75,10 @@ class Envelope:
         self.id = building_params["id"]
         self.construction_year = building_params["year"]
         self.construction_data = construction_data
+        # Construction data per external component (differs from construction_data for a partial retrofit)
+        self.component_construction_data = {component: construction_data
+                                            for component in ("wall", "window", "roof", "floor")}
+        self.component_construction_data.update(component_construction_data or {})
         self.physics = physics
         self.design_building_data = design_building_data
         self.retrofit = building_params["retrofit"]
@@ -86,6 +98,8 @@ class Envelope:
         self.loadParams()
         self.loadComponentProperties(prj)
         self.loadAreas(prj)
+        if self.is_residential:
+            self.adjustSetpointToEnvelope()
         self.setup_ventilation()
 
     def loadParams(self):
@@ -105,6 +119,9 @@ class Envelope:
         self.c_p_air = self.physics["c_p_air"]  # [J/kgK]
         self.rho_air = self.physics["rho_air"]  # [kg/m3]
         self.T_set_min = self.design_building_data["T_set_min"]
+        # Design indoor temperature of the heat load (DIN/TS 12831-1, Table 32: 20 °C for living rooms); unlike
+        # T_set_min it is not adjusted to the occupant behaviour
+        self.T_design_heating = self.design_building_data["T_set_min"]
         self.T_set_min_night = self.design_building_data["T_set_min_night"]
         self.T_set_min_free_day = self.design_building_data["T_set_min_free_day"]
         self.T_set_max = self.design_building_data["T_set_max"]
@@ -112,6 +129,33 @@ class Envelope:
         self.ventilationRate = self.design_building_data["ventilation_rate"]
         self.T_bivalent = self.design_building_data["T_bivalent"]
         self.T_heatlimit = self.design_building_data["T_heatlimit"]
+
+    def adjustSetpointToEnvelope(self):
+        """
+        Adjust the heating setpoint of a residential building to the thermal quality of its envelope.
+
+        Occupants of poorly insulated buildings heat to lower temperatures and heat fewer rooms directly
+        (Umweltbundesamt 2022, chapter 4). The setpoint follows from the specific transmission heat loss H'T of the
+        whole envelope (wall, roof, floor, window; floor with F_x), see `occupant_setpoint`.
+
+        Sets T_set_min, T_set_min_night, H_T_spec and partially_heated_portion (share of indirectly heated rooms).
+
+        Returns
+        -------
+        None.
+        """
+        areas = {"wall": self.A["opaque"]["wall"], "roof": self.A["opaque"]["roof"],
+                 "floor": self.A["opaque"]["floor"], "window": self.A["window"]["sum"]}
+        u_values = {"wall": self.U["opaque"]["wall"], "roof": self.U["opaque"]["roof"],
+                    "floor": self.U["opaque"]["floor"], "window": self.U["window"]}
+        self.H_T_spec = occupant_setpoint.specific_transmission_loss(
+            areas, u_values, f_x={"floor": occupant_setpoint.F_X_GROUND})
+        setpoint = occupant_setpoint.occupant_setpoint(self.H_T_spec, self.usage_short)
+        self.partially_heated_portion = setpoint["indirectly_heated_share"]
+        self.T_set_min = setpoint["T_set_min"]
+        self.T_set_min_night = setpoint["T_set_min_night"]
+        logger.debug("Building %s: H'T = %.3f W/(m²K), heating setpoint %.2f °C (night %.2f °C)",
+                     self.id, self.H_T_spec, self.T_set_min, self.T_set_min_night)
 
     def setup_ventilation(self):
         """
@@ -320,7 +364,9 @@ class Envelope:
             for name, elem in element_bind.items():
                 if "OuterWall" in name:
                     if elem["building_age_group"][0] <= self.construction_year <= \
-                            elem["building_age_group"][1] and elem["construction_data"] == self.construction_data + "_1_" + self.usage_short:
+                            elem["building_age_group"][1] and \
+                            elem["construction_data"] == self.component_construction_data["wall"] \
+                            + "_1_" + self.usage_short:
 
                         for lay in elem["layer"].items():
                             self.d["opaque"][comp] = np.append(self.d["opaque"][comp], lay[1]["thickness"])
@@ -328,6 +374,10 @@ class Envelope:
                             self.rho["opaque"][comp] = np.append(self.rho["opaque"][comp], material_prop[1])
                             self.Lambda["opaque"][comp] = np.append(self.Lambda["opaque"][comp], material_prop[2])
                             self.cp["opaque"][comp] = np.append(self.cp["opaque"][comp], material_prop[3] * 1000)
+                        # Age groups of TEASER can overlap (e.g. 2010); use the first match like TEASER itself
+                        break
+            else:
+                self._warn_missing_element(comp)
 
             comp = "roof"
             # ROOF: Materials and U-value
@@ -335,7 +385,7 @@ class Envelope:
                 if "Rooftop" in name:
                     if elem["building_age_group"][0] <= self.construction_year <= \
                             elem["building_age_group"][1] and \
-                            elem["construction_data"] == self.construction_data \
+                            elem["construction_data"] == self.component_construction_data["roof"] \
                             + "_1_" + self.usage_short:
                         for lay in elem["layer"].items():
                             self.d["opaque"][comp] = np.append(self.d["opaque"][comp],
@@ -348,6 +398,9 @@ class Envelope:
                                                                     material_prop[2])
                             self.cp["opaque"][comp] = np.append(self.cp["opaque"][comp],
                                                                 material_prop[3] * 1000)
+                        break
+            else:
+                self._warn_missing_element(comp)
 
             comp = "floor"
             # FLOOR: Materials and U-value
@@ -355,7 +408,7 @@ class Envelope:
                 if "GroundFloor" in name:
                     if elem["building_age_group"][0] <= self.construction_year <= \
                             elem["building_age_group"][1] and \
-                            elem["construction_data"] == self.construction_data \
+                            elem["construction_data"] == self.component_construction_data["floor"] \
                             + "_1_" + self.usage_short:
                         for lay in elem["layer"].items():
                             self.d["opaque"][comp] = np.append(self.d["opaque"][comp],
@@ -368,6 +421,9 @@ class Envelope:
                                                                     material_prop[2])
                             self.cp["opaque"][comp] = np.append(self.cp["opaque"][comp],
                                                                 material_prop[3] * 1000)
+                        break
+            else:
+                self._warn_missing_element(comp)
 
             comp = "intWall"
             # INTERNAL WALL: Materials and U-value
@@ -388,6 +444,9 @@ class Envelope:
                                                                     material_prop[2])
                             self.cp["opaque"][comp] = np.append(self.cp["opaque"][comp],
                                                                 material_prop[3] * 1000)
+                        break
+            else:
+                self._warn_missing_element(comp)
 
             comp = "ceiling"
             # CEILING: Materials and U-value
@@ -409,6 +468,9 @@ class Envelope:
                                                                     material_prop[2])
                             self.cp["opaque"][comp] = np.append(self.cp["opaque"][comp],
                                                                 material_prop[3] * 1000)
+                        break
+            else:
+                self._warn_missing_element(comp)
 
             comp = "intFloor"
             # INTERNAL FLOOR: Materials and U-value
@@ -430,6 +492,9 @@ class Envelope:
                                                                     material_prop[2])
                             self.cp["opaque"][comp] = np.append(self.cp["opaque"][comp],
                                                                 material_prop[3] * 1000)
+                        break
+            else:
+                self._warn_missing_element(comp)
 
             comp = "window"
             # INTERNAL FLOOR: Materials and U-value
@@ -437,7 +502,7 @@ class Envelope:
                 if "Window" in name:
                     if elem["building_age_group"][0] <= self.construction_year <= \
                             elem["building_age_group"][1] and \
-                            elem["construction_data"] == self.construction_data \
+                            elem["construction_data"] == self.component_construction_data["window"] \
                             + "_1_" + self.usage_short:
                         self.g_gl["window"] = elem["g_value"]
                         for lay in elem["layer"].items():
@@ -451,6 +516,9 @@ class Envelope:
                                                               material_prop[2])
                             self.cp["window"] = np.append(self.cp["window"],
                                                           material_prop[3] * 1000)
+                        break
+            else:
+                self._warn_missing_element(comp)
 
             for x in self.opaque:
                 self.d_iso["opaque"][x] = sum(self.d["opaque"][x])
@@ -480,43 +548,6 @@ class Envelope:
                                                     / self.Lambda["window"])
                                                 + self.R_se["window"])))
 
-            # Adjust the heating set temperature to account for the occupant behavior
-            # This is done to account for:
-            # - The tendency in poorly insulated buildings (high U-values) for occupants to set lower temperatures to avoid high energy bills,
-            # - And the trend in well-insulated modern buildings (low U-values) to maintain higher temperatures for comfort, as the energy demand increase is relatively small,
-            # - Only some parts of the building are heated directly, the rest are adjacent rooms which are heated indirectly to 15°C (assumption).
-            # Source:
-            # Umweltbundesamt (2022). *Realitätsnahe Berechnung des Energiebedarfs – Ad-hoc Papier*. 8. July 2022.
-            # Authors: Bernhard von Manteuffel, Markus Offermann (Guidehouse)
-
-            # Adjust the heating set temperature based on the level of insulation of the building, as mentioned in the first two points:
-            if self.U["opaque"]["wall"] > 1:
-                self.T_set_min = 18
-            elif self.U["opaque"]["wall"] < 0.3:
-                self.T_set_min = 22
-            else:
-                self.T_set_min = -5.7143 * self.U["opaque"]["wall"] + 23.714
-
-            # Adjust the heating set temperature based on the area of the heated portion of the building, as mentioned in the third point:
-            if self.U["opaque"]["wall"] > 1:
-                if prj.buildings[0].type_of_building in {"SingleFamilyHouse", "TerracedHouse"}:
-                    self.partially_heated_portion = 0.4
-                elif prj.buildings[0].type_of_building in {"MultiFamilyHouse", "ApartmentBlock"}:
-                    self.partially_heated_portion = 0.3
-            elif self.U["opaque"]["wall"] < 0.3:
-                if prj.buildings[0].type_of_building in {"SingleFamilyHouse", "TerracedHouse"}:
-                    self.partially_heated_portion = 0.15
-                elif prj.buildings[0].type_of_building in {"MultiFamilyHouse", "ApartmentBlock"}:
-                    self.partially_heated_portion = 0.10
-            else:
-                if prj.buildings[0].type_of_building in {"SingleFamilyHouse", "TerracedHouse"}:
-                    self.partially_heated_portion = 0.35714 * self.U["opaque"]["wall"] + 0.042857
-                elif prj.buildings[0].type_of_building in {"MultiFamilyHouse", "ApartmentBlock"}:
-                    self.partially_heated_portion = 0.28571 * self.U["opaque"]["wall"] + 0.014286
-            self.T_set_min = 15 * self.partially_heated_portion + self.T_set_min * (1 - self.partially_heated_portion)
-            self.T_set_min_night = self.T_set_min - 3 # Source: Umweltbundesamt (2022). *Realitätsnahe Berechnung des Energiebedarfs – Ad-hoc Papier*.
-
-
         elif isinstance(prj, NonResidential):
             # Accessing u-values from Non-Residential typology
             self.U["opaque"]["wall"] = prj.parameters["u_aw"]
@@ -524,6 +555,11 @@ class Envelope:
             self.U["opaque"]["floor"] = prj.parameters["u_ug"]
             self.U["window"]  = prj.parameters["u_fen"]
             self.g_gl["window"] = prj.parameters["g_gl_fen"]
+
+    def _warn_missing_element(self, component):
+        """Log a warning if no TEASER element matches a component of the building."""
+        logger.warning("No TEASER element found for component '%s' of building %s (year %s, construction %s)",
+                       component, self.id, self.construction_year, self.component_construction_data)
 
     def loadAreas(self, prj):
         """
@@ -797,12 +833,12 @@ class Envelope:
         # Correction factor for annual fluctuation of the outdoor temperature (fθann) [DIN/TS 12831-1, 4.3.1]
         f_g1 = 1.45
         # Reduction factor (fix,k) [DIN EN 12831-1, 6.3.2.5 and table 7]
-        f_g2 = (self.T_set_min - site["T_me"]) / (self.T_set_min - site["T_ne"])
+        f_g2 = (self.T_design_heating - site["T_me"]) / (self.T_design_heating - site["T_ne"])
         # influence of groundwater neglected [DIN/TS 12831-1, 4.3.1]
         G_w = 1.0
         try:
             if method == "design":
-                Q_nHC = (H["envelope_air"] + H["vent"] + (H["floor"] * f_g1 * f_g2 * G_w)) * (self.T_set_min - site["T_ne"])
+                Q_nHC = (H["envelope_air"] + H["vent"] + (H["floor"] * f_g1 * f_g2 * G_w)) * (self.T_design_heating - site["T_ne"])
                 if night_setback == 1:
                     # Q_hu: Heating-up power (W) to cover the additional load after a night setback,
                     # based on a standard factor (20 W/m² as per DIN/TS 12831)
@@ -810,10 +846,10 @@ class Envelope:
                     Q_nHC += Q_hu
 
             if method == "bivalent":
-                Q_nHC = (H["envelope_air"] + H["vent"] + (H["floor"] * f_g1 * f_g2 * G_w)) * (self.T_set_min - self.T_bivalent)
+                Q_nHC = (H["envelope_air"] + H["vent"] + (H["floor"] * f_g1 * f_g2 * G_w)) * (self.T_design_heating - self.T_bivalent)
 
             if method == "heatlimit":
-                Q_nHC = (H["envelope_air"] + H["vent"] + (H["floor"] * f_g1 * f_g2 * G_w)) * (self.T_set_min - self.T_heatlimit)
+                Q_nHC = (H["envelope_air"] + H["vent"] + (H["floor"] * f_g1 * f_g2 * G_w)) * (self.T_design_heating - self.T_heatlimit)
         except ValueError:
             raise ValueError(f"Method '{method}' not implemented for heating load calculation. Use 'design', 'bivalent' or 'heatlimit'.")
         except KeyError as e:
@@ -834,7 +870,7 @@ class Envelope:
             Transmission heat transfer coefficients [W/K]
         """
         # Thermal bridge surcharge for opaque components (categroy A) [table 2, DIN/TS 12831-1]
-        U_TB = 0.05  # [W/m²K]
+        U_TB = occupant_setpoint.U_THERMAL_BRIDGE  # [W/m²K]
 
         H = {}
         H["wall"] = self.A["opaque"]["wall"] * (self.U["opaque"]["wall"] + U_TB)
@@ -1161,19 +1197,10 @@ class Envelope:
 
         self.H_tr_ms = sum(self.A["opaque"][x] for x in self.opaque) * self.h_ms
 
-        # matching coefficient for thermal transmittance coefficient
-        # if temperature is unequal to T_e, otherwise = 1
-        # Assumption: Constant annual heat flow through ground
-        # (ISO 13370 A.5 p 25 eq. A8)
-        T_e_mon = 9.71  # monthly mean outside temperature
-        T_i_appr = 22.917  # monthly approximated room temperature
-
-        T_i_year = 22.917  # annual mean indoor temperature
-        T_e_year = 9.71  # annual mean outside temperature
-
-        # ground p.44 ISO 13790
-        # Heating period from October until May (important for T_i_appr)
-        self.b_floor = (T_i_year - T_e_year) / (T_i_appr - T_e_mon)
+        # Temperature correction factor of the floor towards the ground: simplified value F_x = 0.8 for the lower
+        # building boundary (DIN/TS 18599-2:2025-10, table 6, footnote a), the same value as in H'T.
+        # The former formula after ISO 13370 A.5 used identical constants in numerator and denominator and gave 1.
+        self.b_floor = occupant_setpoint.F_X_GROUND
 
         self.b_tr = {"wall": np.ones(len(SunRad[0])),
                      "roof": np.ones(len(SunRad[0])),

@@ -7,8 +7,9 @@ Demand profiles and selected KPI values are compared with the reference results 
 tests/results_data/reference. Residual load is checked against the calculated power flows.
 
 If a demand-profile reference file is missing, it is written from the current results and the test is skipped.
-After an intended change of the demand profiles, set the environment variable UPDATE_REFERENCE_RESULTS=1
-to replace the demand-profile reference files, and check the changes with git diff before committing them.
+After an intended change of the results, set the environment variable UPDATE_REFERENCE_RESULTS=1
+to replace the reference files (demand profiles, KPIs and residual load), and check the changes with git diff
+before committing them.
 """
 import os
 import tempfile
@@ -84,6 +85,29 @@ def demand_profiles(data):
     return pd.DataFrame(columns)  # Shorter profiles are filled with NaN
 
 
+def collect_values(name, value, values):
+    """Add a numeric value, or all numeric values of a (nested) dict, e.g. 'peakDemand[0]' for year 0."""
+    if isinstance(value, dict):
+        for key, item in value.items():
+            collect_values(f"{name}[{key}]", item, values)
+    elif isinstance(value, (int, float, np.integer, np.floating)) and not isinstance(value, bool):
+        values[name] = float(value)
+
+
+def kpi_values(kpis):
+    """All single numeric KPI values of the KPIs object, including the values per simulated year."""
+    values = {}
+    for name, value in vars(kpis).items():
+        if name != "inputData":
+            collect_values(name, value, values)
+    return pd.Series(values, name="value").sort_index()
+
+
+def residual_load(kpis):
+    """Time series of the residual load of the district, one column per simulated year."""
+    return pd.DataFrame({f"residualLoad[{year}]": np.ravel(load) for year, load in kpis.residualLoad.items()})
+
+
 class TestResults(unittest.TestCase):
     """Check reproducible demands and optimized operation for the examples."""
 
@@ -107,6 +131,10 @@ class TestResults(unittest.TestCase):
 
     def check_operation(self, prefix, data):
         """Check quantities that remain meaningful for different optimal dispatches."""
+        if UPDATE:
+            # Rewrite the KPI references together with the demand profiles, e.g. after a model change
+            kpi_values(data.KPIs).to_csv(REFERENCE / f"{prefix}_kpis.csv", float_format="%.15g")
+            residual_load(data.KPIs).to_csv(REFERENCE / f"{prefix}_residual_load.csv", float_format="%.15g")
         expected = pd.read_csv(REFERENCE / f"{prefix}_kpis.csv", index_col=0).iloc[:, 0]
         demand = [getattr(data.KPIs, name) for name in DEMAND_KPIS]
         np.testing.assert_allclose(demand, expected.loc[list(DEMAND_KPIS)],
