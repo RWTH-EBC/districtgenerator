@@ -104,9 +104,14 @@ The minimal input data set was defined following the [TABULA archetype approach]
   - mixed use: two types joined with `+`, at least one of them residential, e.g. MFH+RETAIL, AB+GS or MFH+RE
 - year: construction year (the calendar year in which the building was constructed, at least 1860)
 - construction_type: building thermal mass (0 = lightweight construction, 1 = medium construction, 2 = heavyweight construction)
-- retrofit: retrofit state according to TABULA (0: existing state, 1: usual refurbishment, 2: advanced refurbishment)
+- retrofit: retrofit state according to TABULA (0: existing state, 1: usual refurbishment, 2: advanced refurbishment).
+  With component retrofit states (see below), retrofit is the lowest state of the envelope: it sets the heating
+  curve (supply temperature), because the heating system has to cover the weakest component.
 - retrofit_wall, retrofit_window, retrofit_roof, retrofit_floor (optional, residential buildings only): retrofit state
   of one envelope component (same values as retrofit). Empty or missing: the component gets the value of retrofit.
+  Only set the components that are retrofitted beyond retrofit, e.g. retrofit = 0 and retrofit_window = 1 for new
+  windows. A component state must not be lower than retrofit; if all four columns are set, at least one must equal
+  retrofit (otherwise set retrofit to the lowest component state).
 - partial_retrofit (optional, residential buildings only): 1 = partially retrofitted building. One to three
   components are drawn at random and get retrofit state 1, the others stay in the existing state (number of measures
   and component preferences according to IWU, Datenerhebung Wohngebäudebestand 2016, Tables 63 and 64). Requires

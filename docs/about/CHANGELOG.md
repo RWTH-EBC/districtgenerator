@@ -5,6 +5,8 @@
 - Partial retrofit of residential buildings (#181): optional scenario columns `retrofit_wall`, `retrofit_window`,
   `retrofit_roof` and `retrofit_floor` set the retrofit level of one envelope component; `partial_retrofit = 1` draws
   one to three retrofitted components according to IWU (2018), Tables 63 and 64, reproducible with `RANDOM_SEED`.
+  `retrofit` is the lowest level of the envelope and sets the heating curve; the validation rejects component levels
+  below `retrofit` and four component columns that are all above `retrofit`.
   The 5R1C and 7R2C envelopes take the TABULA construction of each component (new argument
   `component_construction_data`); the resolved levels are stored in `buildingFeatures`. Scenarios without the new
   columns give the same results as before

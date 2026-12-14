@@ -179,7 +179,10 @@ class TestValidation(unittest.TestCase):
 
     def test_valid(self):
         for row in ({"retrofit_wall": 1}, {"retrofit_window": 2, "retrofit_roof": 0},
-                    {"partial_retrofit": 1}, {"partial_retrofit": 0, "retrofit": 2, "retrofit_floor": 1},
+                    {"partial_retrofit": 1}, {"partial_retrofit": 0, "retrofit": 1, "retrofit_floor": 2},
+                    {"retrofit": 1, "retrofit_wall": 1},
+                    {"retrofit": 1, "retrofit_wall": 1, "retrofit_window": 2, "retrofit_roof": 2,
+                     "retrofit_floor": 2},
                     {"building": "MFH+RETAIL", "partial_retrofit": 1}, {"building": "OB", "partial_retrofit": 0}):
             with self.subTest(row=row):
                 with warnings.catch_warnings():
@@ -194,6 +197,14 @@ class TestValidation(unittest.TestCase):
             ("retrofit_roof", {"partial_retrofit": 1, "retrofit_roof": 1}, "empty if partial_retrofit = 1"),
             ("retrofit_wall", {"building": "OB", "retrofit_wall": 1}, "only for residential buildings"),
             ("partial_retrofit", {"building": "OB", "partial_retrofit": 1}, "only for residential buildings"),
+            # retrofit is the lowest level of the envelope (case A: heating curve too optimistic)
+            ("retrofit_wall", {"retrofit": 2, "retrofit_wall": 0}, ">= retrofit (2)"),
+            ("retrofit_floor", {"partial_retrofit": 0, "retrofit": 2, "retrofit_floor": 1}, ">= retrofit (2)"),
+            # all components above retrofit (case B: heating curve too pessimistic)
+            ("retrofit", {"retrofit_wall": 1, "retrofit_window": 1, "retrofit_roof": 1, "retrofit_floor": 1},
+             "lowest component level (1)"),
+            ("retrofit", {"retrofit_wall": 2, "retrofit_window": 1, "retrofit_roof": 2, "retrofit_floor": 1},
+             "lowest component level (1)"),
         ]
         for column, row, allowed in cases:
             with self.subTest(row=row):

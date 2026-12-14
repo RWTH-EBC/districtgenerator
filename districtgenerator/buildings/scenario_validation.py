@@ -112,13 +112,17 @@ def _check_heater(value):
     return None
 
 
-def _check_component_retrofit(features, error):
+def _check_component_retrofit(features, error, retrofit_levels):
     """
     Check the combination of the component retrofit columns with building type and retrofit level.
 
     The single values are checked with the other choices. Component levels and ``partial_retrofit = 1`` need a
     residential building (or a mixed building with a residential part). ``partial_retrofit = 1`` needs
     ``retrofit = 0`` and excludes the component columns.
+
+    ``retrofit`` is the lowest retrofit level of the envelope, because it sets the heating curve (supply
+    temperature): the heating system has to cover the weakest component. Component levels must therefore not be
+    lower than ``retrofit``, and if all component columns are set, at least one must equal ``retrofit``.
     """
     given = [column for column in COMPONENT_RETROFIT_COLUMNS
              if column in features.index and not _is_missing(features[column])]
@@ -138,6 +142,21 @@ def _check_component_retrofit(features, error):
             error(PARTIAL_COLUMN, features[PARTIAL_COLUMN], "partial_retrofit = 1 only with retrofit = 0")
         for column in given:
             error(column, features[column], "empty if partial_retrofit = 1 (the components are drawn)")
+        return
+
+    # retrofit is the lowest level of the envelope (it sets the heating curve); invalid levels are reported above
+    building_level = _as_number(features.get("retrofit"))
+    if building_level not in retrofit_levels:
+        return
+    levels = {column: _as_number(features[column]) for column in given}
+    for column, level in levels.items():
+        if level in retrofit_levels and level < building_level:
+            error(column, features[column], f">= retrofit ({building_level:g}); retrofit is the lowest level of "
+                                            f"the envelope and sets the heating curve")
+    if len(given) == len(COMPONENT_RETROFIT_COLUMNS) and all(level in retrofit_levels and level > building_level
+                                                             for level in levels.values()):
+        error("retrofit", features["retrofit"], f"lowest component level ({min(levels.values()):g}) if all "
+                                                f"component columns are set")
 
 
 def validate_scenario(scenario, building_types, retrofit_levels, construction_types, scenario_name="scenario"):
@@ -250,7 +269,7 @@ def validate_scenario(scenario, building_types, retrofit_levels, construction_ty
             else:
                 warn_if_implausible("gamma_PV", value, number)
 
-        _check_component_retrofit(features, error)
+        _check_component_retrofit(features, error, list(retrofit_levels))
 
         f_pv1, f_pv2 = _as_number(features.get("f_PV1")), _as_number(features.get("f_PV2"))
         if f_pv1 is not None and f_pv2 is not None and 0 <= f_pv1 <= 1 and 0 <= f_pv2 <= 1 and f_pv1 + f_pv2 > 1:
