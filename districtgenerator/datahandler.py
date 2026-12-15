@@ -33,7 +33,7 @@ from districtgenerator.time_series import clustering
 from districtgenerator.utilities.log import LOG_SUBFOLDER, setup_logging, use_log_dir
 from districtgenerator.utilities.paths import (DATA_DIR, PACKAGE_DIR, RESULTS_DIR, CONFIGS_DIR, SCENARIOS_DIR,
                                                REFERENCE_DIR, PROJECT_CONFIGS, PROJECT_SCENARIOS,
-                                               PROJECT_RESULTS)
+                                               PROJECT_RESULTS, RESULT_DEMANDS, RESULT_GENERATION)
 
 logger = logging.getLogger(__name__)
 
@@ -64,11 +64,16 @@ class Datahandler:
         Data folder of the package (``DATA_DIR``).
     project_path:
         Project folder with the subfolders ``configs``, ``scenarios`` and ``results``, or None.
+    demands_path:
+        Folder of the demand profiles (``<resultPath>/demands`` by default).
+    generation_path:
+        Folder of the generation profiles (``<resultPath>/generation`` by default).
     """
 
     def __init__(self, scenario_name = None, resultPath = None,  scenario_file_path = None,
                  srcPath = None, filePath = None,
-                 env_path = None, project_path = None):
+                 env_path = None, project_path = None, demands_path = None, generation_path = None,
+                 global_config: GlobalConfig = None):
         """
         Constructor of Datahandler class.
 
@@ -93,6 +98,14 @@ class Datahandler:
             Own project folder outside the package, e.g. when the districtgenerator is installed with pip.
             It has the same subfolders as ``data/inputs``: ``configs`` and ``scenarios``, plus ``results``.
             Explicitly given ``scenario_file_path`` and ``resultPath`` take precedence.
+        demands_path : str, optional
+            Folder for saving and loading the demand profiles. If None, it defaults to '<resultPath>/demands'.
+        generation_path : str, optional
+            Folder for the generation profiles. If None, it defaults to '<resultPath>/generation'.
+        global_config : GlobalConfig, optional
+            Already loaded configuration, e.g. from :func:`load_global_config` with own changes. If given, it is
+            used instead of reading ``env_path``. Its sections are used by reference, so pass a copy
+            (``global_config.model_copy(deep=True)``) if the object is shared with other Datahandlers.
 
         Returns
         -------
@@ -154,12 +167,18 @@ class Datahandler:
         else:
             self.resultPath = RESULTS_DIR
 
+        # Own folders for the profiles are used as given, otherwise subfolders of the result folder
+        self.demands_path = (os.fspath(demands_path) if demands_path is not None
+                             else os.path.join(self.resultPath, RESULT_DEMANDS))
+        self.generation_path = (os.fspath(generation_path) if generation_path is not None
+                                else os.path.join(self.resultPath, RESULT_GENERATION))
+
         # Relative config names are searched in the project first, then in the package
         self.config_dirs = [CONFIGS_DIR]
         if self.project_path is not None:
             self.config_dirs.insert(0, os.path.join(self.project_path, PROJECT_CONFIGS))
 
-        self.load_all_data(env_path=env_path, scenario_name=scenario_name)
+        self.load_all_data(env_path=env_path, scenario_name=scenario_name, global_config=global_config)
 
         self.KPIs = None
         self.buildings_completed = 0
@@ -183,7 +202,7 @@ class Datahandler:
             except Exception as e:
                 logger.warning(f"Could not save the calculation progress to {self.progress_file}: {e}")
 
-    def setup_logging_from_config(self, env_path):
+    def setup_logging_from_config(self, env_path, scenario_config: Scenario = None):
         """
         Set up logging from the config and put the default log file into the result folder.
 
@@ -196,9 +215,12 @@ class Datahandler:
         ----------
         env_path : str, optional
             Path or name of the environment configuration file, see :func:`load_global_config`.
+        scenario_config : Scenario, optional
+            Already loaded scenario settings. If given, ``env_path`` is not read.
         """
         log_dir = os.path.join(self.resultPath, LOG_SUBFOLDER)
-        scenario_config = Scenario(_env_file=resolve_config_file(env_path, self.config_dirs))
+        if scenario_config is None:
+            scenario_config = Scenario(_env_file=resolve_config_file(env_path, self.config_dirs))
         log_level, log_file = scenario_config.dg_log_level, scenario_config.dg_log_file
         if log_level is not None or log_file is not None:
             if log_file is not None and not os.path.isabs(log_file):
@@ -206,7 +228,7 @@ class Datahandler:
             setup_logging(level=log_level or "INFO", log_file=log_file or None)
         use_log_dir(log_dir)
 
-    def load_all_data(self, env_path, scenario_name):
+    def load_all_data(self, env_path, scenario_name, global_config: GlobalConfig = None):
         """
         Load all data needed for district generation from configuration files.
 
@@ -216,6 +238,8 @@ class Datahandler:
             Path to the environment configuration file. If None, it defaults to the global configuration file.
         scenario_name : str, optional
             Name of the scenario file
+        global_config : GlobalConfig, optional
+            Already loaded configuration. If given, ``env_path`` is not read.
 
         Returns
         -------
@@ -223,10 +247,12 @@ class Datahandler:
         """
         # --- 0. Set up logging if the config asks for it, so that all following messages are included ---
         #        The default log file of setup_logging() is placed in <result folder>/logs
-        self.setup_logging_from_config(env_path)
+        self.setup_logging_from_config(env_path,
+                                       scenario_config=global_config.scenario if global_config is not None else None)
 
         # --- 1. Load all configs into the dictionaries of the Datahandler ---
-        global_config: GlobalConfig = load_global_config(env_file=env_path, config_dirs=self.config_dirs)
+        if global_config is None:
+            global_config = load_global_config(env_file=env_path, config_dirs=self.config_dirs)
         sections = (
             (self.site, global_config.location),                        # site and weather
             (self.time, global_config.time),                            # time resolution and clustering

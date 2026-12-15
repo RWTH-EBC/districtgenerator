@@ -27,3 +27,8 @@ RESULTS_DIR = os.path.join(PACKAGE_DIR, "results")
 PROJECT_CONFIGS = "configs"
 PROJECT_SCENARIOS = "scenarios"
 PROJECT_RESULTS = "results"
+
+#: Default subfolders of the result folder for demand and generation profiles. Both can be replaced by own
+#: folders with ``Datahandler(demands_path=..., generation_path=...)``.
+RESULT_DEMANDS = "demands"
+RESULT_GENERATION = "generation"

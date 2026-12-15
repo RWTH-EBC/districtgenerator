@@ -7,7 +7,6 @@ demand generation.
 """
 import logging
 import copy
-import os
 import random as rd
 
 import numpy as np
@@ -231,13 +230,13 @@ def combine_mixed_building_demands(data, saveUserProfiles):
                               heatlimit=combined_building["envelope"].heatlimit,
                             #   coolingload=combined_building["envelope"].coolingload, #TODO: Check why not saved
                             #   dhwpower=combined_building["envelope"].dhwpower, #TODO: Check why not saved
-                              path=os.path.join(data.resultPath, 'demands'),
+                              path=data.demands_path,
                               individual_car_profiles=combined_building["user"].individual_car_profiles)
 
             profile_store.save_heating_profile(heat=combined_building["user"].heat,
                                     cooling=combined_building["user"].cooling,
                                     name=combined_building["unique_name"],
-                                    path=os.path.join(data.resultPath, 'demands'))
+                                    path=data.demands_path)
 
         # Mark both buildings for removal
         buildings_to_remove.append(main_idx)

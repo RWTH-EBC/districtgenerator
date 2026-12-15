@@ -52,11 +52,10 @@ def design_central_devices(data, saveGenerationProfiles):
     Parameters
     ----------
     data : District prepared for central sizing, including demands, clustering,
-        economics, device data, and ``resultPath``. For CSV export the
-        ``generation`` output directory must already exist.
+        economics, device data, and ``generation_path``.
     saveGenerationProfiles : bool
         Write PV, STC, and wind profiles to ``centralPV.csv``, ``centralSTC.csv``,
-        and ``centralWind.csv`` under ``data.resultPath/generation`` when True.
+        and ``centralWind.csv`` in ``data.generation_path`` when True.
 
     Returns
     -------
@@ -82,15 +81,16 @@ def design_central_devices(data, saveGenerationProfiles):
 
     # optionally save generation profiles
     if saveGenerationProfiles == True:
-        np.savetxt(os.path.join(data.resultPath, 'generation', 'centralPV.csv'),
+        os.makedirs(data.generation_path, exist_ok=True)
+        np.savetxt(os.path.join(data.generation_path, 'centralPV.csv'),
                    data.centralDevices["generation"]["PV"],
                    delimiter=';',
                    fmt='%.2f')
-        np.savetxt(os.path.join(data.resultPath, 'generation', 'centralSTC.csv'),
+        np.savetxt(os.path.join(data.generation_path, 'centralSTC.csv'),
                    data.centralDevices["generation"]["STC"],
                    delimiter=';',
                    fmt='%.2f')
-        np.savetxt(os.path.join(data.resultPath, 'generation', 'centralWind.csv'),
+        np.savetxt(os.path.join(data.generation_path, 'centralWind.csv'),
                    data.centralDevices["generation"]["Wind"],
                    delimiter=';',
                    fmt='%.2f')
