@@ -54,7 +54,8 @@ class TestScenarioValidation(unittest.TestCase):
                     {"heater": "opt"}, {"heater": "opt:[HP,BOI]"}, {"heater": "HP,BOI"},
                     {"dhw_heater": "EH_DHW"}, {"cooling": 1, "cooler": "cooling_grid"},
                     {"ev_charging": "bi_directional"}, {"ev_charging": "intelligent"},
-                    {"EV": 1, "f_PV1": 0.5, "f_PV2": 0.5}, {"year": 1860}, {"retrofit": 2}):
+                    {"EV": 1, "f_PV1": 0.5, "f_PV2": 0.5, "f_STC" : 0}, {"year": 1860}, {"retrofit": 2},
+                    {"f_PV1": 0.4, "f_PV2": 0.3, "f_STC": 0.3}):
             with self.subTest(row=row):
                 self.assert_valid(**row)
 
@@ -82,6 +83,7 @@ class TestScenarioValidation(unittest.TestCase):
             ("f_PV1", {"f_PV1": 1.2, "f_PV2": 0}, "0 <= f_PV1 <= 1"),
             ("f_STC", {"f_STC": 2}, "0 <= f_STC <= 1"),
             ("f_PV1 + f_PV2", {"f_PV1": 0.6, "f_PV2": 0.6}, "f_PV1 + f_PV2 <= 1"),
+            ("f_PV1 + f_PV2 + f_STC", {"f_PV1": 0.4, "f_PV2": 0.4, "f_STC": 0.4}, "f_PV1 + f_PV2 + f_STC <= 1"),
             ("gamma_PV", {"gamma_PV": "south"}, "azimuth"),
             ("ev_charging", {"ev_charging": "smart"}, "['on_demand', 'bi_directional', 'intelligent']"),
             ("area", {"area": None}, "must not be empty"),
