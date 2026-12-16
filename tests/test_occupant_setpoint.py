@@ -2,18 +2,23 @@
 """
 Tests of the heating setpoint from the specific transmission heat loss H'T (occupant behaviour, UBA 2022).
 
-Covers the functions in buildings/thermal/occupant_setpoint.py and their use in the 5R1C and 7R2C envelopes.
+Covers the functions in buildings/thermal/occupant_setpoint.py and their use in the 5R1C and 7R2C envelopes with
+heating_setpoint_mode = "envelope", and the default "fixed" setpoint of the config.
 """
+import os
 import unittest
+from unittest.mock import patch
 
 import numpy as np
+from pydantic import ValidationError
 from teaser.project import Project
 
 from districtgenerator.buildings import thermal
 from districtgenerator.buildings.thermal import occupant_setpoint as osp
 from districtgenerator.settings.defaults import DesignBuildingConfig, PhysicsConfig
 
-BLDGS = DesignBuildingConfig().__dict__
+FIXED = DesignBuildingConfig().__dict__
+BLDGS = {**FIXED, "heating_setpoint_mode": "envelope"}
 MODELS = (("5R1C", "wall", "floor"), ("7R2C", "walls", "groundfloor"))
 
 
@@ -74,8 +79,79 @@ class TestOccupantSetpoint(unittest.TestCase):
             osp.occupant_setpoint(0.5, "OB")
 
 
+class TestSetpointMode(unittest.TestCase):
+    """heating_setpoint_mode: 'fixed' by default, 'envelope' on request."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.prj = Project()
+        cls.prj.add_residential(name="ResidentialBuildingTabula", geometry_data="tabula_de_single_family_house",
+                                construction_data="tabula_de_standard", year_of_construction=1970,
+                                number_of_floors=2, height_of_floors=2.5, net_leased_area=140)
+
+    def envelope(self, model, bldgs, construction_data="tabula_de_standard", component_construction_data=None):
+        params = {"id": 0, "id_teaser": 0, "year": 1970, "retrofit": 0, "building": "SFH"}
+        return thermal.get_envelope_class(model)(prj=self.prj, building_params=params,
+                                                 construction_data=construction_data,
+                                                 physics=PhysicsConfig().__dict__, design_building_data=bldgs,
+                                                 component_construction_data=component_construction_data)
+
+    def test_default_is_fixed(self):
+        self.assertEqual(DesignBuildingConfig().heating_setpoint_mode, "fixed")
+
+    def test_mode_from_environment_and_invalid_mode(self):
+        with patch.dict(os.environ, {"HEATING_SETPOINT_MODE": "envelope"}):
+            self.assertEqual(DesignBuildingConfig().heating_setpoint_mode, "envelope")
+        with self.assertRaises(ValidationError):
+            DesignBuildingConfig(heating_setpoint_mode="h_t")
+
+    def test_fixed_setpoint_from_config(self):
+        variants = {"standard": ("tabula_de_standard", None), "retrofit": ("tabula_de_retrofit", None),
+                    "partial": ("tabula_de_standard", {"wall": "tabula_de_retrofit"})}
+        for model, _, _ in MODELS:
+            for name, (construction, components) in variants.items():
+                with self.subTest(model=model, variant=name):
+                    env = self.envelope(model, FIXED, construction, components)
+                    self.assertEqual(env.T_set_min, FIXED["T_set_min"])
+                    self.assertEqual(env.T_set_min_night, FIXED["T_set_min_night"])
+                    self.assertFalse(hasattr(env, "partially_heated_portion"))
+                    # H'T is calculated in both modes
+                    self.assertGreater(env.H_T_spec, 0)
+
+    def test_same_h_t_in_both_modes(self):
+        for model, _, _ in MODELS:
+            with self.subTest(model=model):
+                fixed, envelope = self.envelope(model, FIXED), self.envelope(model, BLDGS)
+                self.assertAlmostEqual(fixed.H_T_spec, envelope.H_T_spec)
+                self.assertNotAlmostEqual(fixed.T_set_min, envelope.T_set_min)
+
+    def test_design_temperature_not_adjusted(self):
+        for model, _, _ in MODELS:
+            with self.subTest(model=model):
+                env = self.envelope(model, BLDGS)
+                self.assertEqual(env.T_design_heating, FIXED["T_set_min"])
+                self.assertLess(env.T_set_min, env.T_design_heating)
+
+    def test_setpoint_recalculated_after_change_of_u_values(self):
+        for model, _, _ in MODELS:
+            with self.subTest(model=model):
+                env = self.envelope(model, BLDGS)
+                h_t_before, t_set_before = env.H_T_spec, env.T_set_min
+                env.U["window"] = env.U["window"] * 0.5
+                env.adjustSetpointToEnvelope()
+                self.assertLess(env.H_T_spec, h_t_before)
+                self.assertGreater(env.T_set_min, t_set_before)
+
+    def test_mode_is_logged(self):
+        for model, _, _ in MODELS:
+            with self.subTest(model=model):
+                with self.assertLogs("districtgenerator.buildings.thermal", level="DEBUG") as logs:
+                    self.envelope(model, FIXED)
+                self.assertTrue(any("heating setpoint mode 'fixed'" in line for line in logs.output))
+
+
 class TestEnvelopeSetpoint(unittest.TestCase):
-    """Envelopes set the setpoint from H'T of their own building."""
+    """With heating_setpoint_mode = 'envelope', envelopes set the setpoint from H'T of their own building."""
 
     @classmethod
     def setUpClass(cls):
