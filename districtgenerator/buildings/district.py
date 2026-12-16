@@ -3,7 +3,10 @@ The buildings of a district: scenario file, initialization and creation of build
 """
 import logging
 import datetime
+import io
 import os
+import random as rd
+import re
 
 import numpy as np
 import pandas as pd
@@ -11,13 +14,15 @@ from teaser.project import Project
 
 from districtgenerator.buildings import building_data, thermal
 from districtgenerator.buildings.profiles.users import RES_BUILDINGS, Users
-from districtgenerator.buildings.typology import mixed_use, non_residential, residential
+from districtgenerator.buildings.typology import mixed_use, non_residential, residential, retrofit_components
 from districtgenerator.file_io import profile_store
 from districtgenerator.buildings.scenario_validation import COMPAS_PV_COLUMN, PV_SIDE_COLUMNS, validate_scenario
 from districtgenerator.settings.defaults import DesignBuildingConfig
 from districtgenerator.utilities.randomness import building_seed, geometry_random, seeded_random_state
 
 logger = logging.getLogger(__name__)
+
+SPACES_AROUND_DELIMITER = re.compile(r"[ \t]*;[ \t]*")
 
 
 def parse_position(val):
@@ -81,8 +86,14 @@ def load_scenario(scenario_file_path, scenario_name, design_building_data=None):
         If the scenario file contains invalid values (see ``scenario_validation.validate_scenario``).
     """
     # %% load scenario file with building information
-    scenario = (pd.read_csv(os.path.join(scenario_file_path, f"{scenario_name}.csv"), delimiter=";",
-                                 converters={"position": parse_position}).set_index("id", drop=False))
+    with open(os.path.join(scenario_file_path, f"{scenario_name}.csv"), encoding="utf-8-sig") as file:
+        text = file.read()
+    # Spaces around the delimiters (e.g. columns aligned by hand or by an editor) are removed; files without such
+    # spaces are read unchanged. Spaces inside a value, e.g. in "(12.3, 45.6)", are kept.
+    text = SPACES_AROUND_DELIMITER.sub(";", text)
+    text = "\n".join(line.strip(" \t") for line in text.splitlines())
+    scenario = (pd.read_csv(io.StringIO(text), delimiter=";",
+                            converters={"position": parse_position}).set_index("id", drop=False))
 
     # Determine for each building if a dhw_heater is set
     if "dhw_heater" not in scenario.columns:
@@ -196,6 +207,14 @@ def generate_buildings(data):
             construction_data = residential.add_residential_building(prj, building, building_type, bldgs,
                                                                      building_random)
 
+            # retrofit level per envelope component (partial retrofit); stored in the building features
+            retrofit_seed = building_seed(data.random_seed, building["buildingFeatures"], "retrofit")
+            retrofit_random = rd if retrofit_seed is None else rd.Random(retrofit_seed)
+            levels = retrofit_components.resolve_component_levels(building["buildingFeatures"], retrofit_random)
+            for component, level in levels.items():
+                building["buildingFeatures"][retrofit_components.COMPONENT_COLUMNS[component]] = level
+            component_construction_data = retrofit_components.component_construction_data(levels, bldgs)
+
             # %% create envelope object based on choosen building thermal model and
             # containing all physical data of the envelope
             building["thermal_model"] = data.design_building_data["thermal_model_type"]
@@ -206,7 +225,8 @@ def generate_buildings(data):
                                             construction_data=construction_data,
                                             physics=data.physics,
                                             design_building_data=data.design_building_data,
-                                            SIA2024=data.SIA2024)
+                                            SIA2024=data.SIA2024,
+                                            component_construction_data=component_construction_data)
             if hasattr(building["envelope"], "compute_heating_curve"):
                 building["envelope"].compute_heating_curve(
                     data.site, mode="unclustered"

@@ -4,6 +4,7 @@ Residential buildings based on the TABULA German building typology, created with
 from teaser.project import Project
 
 from districtgenerator.buildings import building_data
+from districtgenerator.buildings.typology.retrofit_components import construction_data_of_level
 
 
 def one_floor_area_range(building_type):
@@ -53,14 +54,7 @@ def add_residential_building(prj, building, building_type, bldgs, building_rando
     str
         TEASER construction data of the retrofit level.
     """
-    retrofit_level = bldgs["retrofit_long"][bldgs["retrofit_short"].index(building["buildingFeatures"]["retrofit"])]
-    if retrofit_level == "tabula_retrofit":
-        construction_data = 'tabula_de_retrofit'
-    elif retrofit_level == "tabula_adv_retrofit":
-        construction_data = 'tabula_de_adv_retrofit'
-    else:
-        # tabula standard
-        construction_data = 'tabula_de_standard'
+    construction_data = construction_data_of_level(building["buildingFeatures"]["retrofit"], bldgs)
 
     # Floors fixed by mixed building splitting take precedence, then the number of floors of the scenario.
     # Otherwise the number of floors is estimated based on the building type:
