@@ -27,15 +27,15 @@
     <option name="hideEmptyMiddlePackages" value="true" />
     <option name="showLibraryContents" value="true" />
   </component>
-  <component name="PropertiesComponent">{
-  &quot;keyToString&quot;: {
-    &quot;Python.e7_optimal_dimensioning_energyHub.executor&quot;: &quot;Run&quot;,
-    &quot;RunOnceActivity.ShowReadmeOnStart&quot;: &quot;true&quot;,
-    &quot;git-widget-placeholder&quot;: &quot;JOSS__submission&quot;,
-    &quot;last_opened_file_path&quot;: &quot;D:/Script/EHDO&quot;,
-    &quot;settings.editor.selected.configurable&quot;: &quot;vcs.Subversion.SSH&quot;
+  <component name="PropertiesComponent"><![CDATA[{
+  "keyToString": {
+    "Python.e7_optimal_dimensioning_energyHub.executor": "Run",
+    "RunOnceActivity.ShowReadmeOnStart": "true",
+    "git-widget-placeholder": "JOSS__submission",
+    "last_opened_file_path": "D:/Script/EHDO",
+    "settings.editor.selected.configurable": "vcs.Subversion.SSH"
   }
-}</component>
+}]]></component>
   <component name="RecentsManager">
     <key name="MoveFile.RECENT_KEYS">
       <recent name="D:\Script\districtgenerator\docs\img" />
@@ -43,13 +43,6 @@
     </key>
   </component>
   <component name="RunManager">
-    <configuration default="true" type="LATEX_RUN_CONFIGURATION" factoryName="LaTeX configuration factory">
-      <steps>
-        <latexmkCompile id="2a503241-c111-4573-b0db-46536286aedd" />
-        <pdfViewer id="b5fdf066-87eb-47a1-a91d-9b92e78d83f5" />
-      </steps>
-      <method v="2" />
-    </configuration>
     <configuration name="e7_optimal_dimensioning_energyHub" type="PythonConfigurationType" factoryName="Python" temporary="true" nameIsGenerated="true">
       <module name="districtgenerator" />
       <option name="ENV_FILES" value="" />
@@ -63,8 +56,6 @@
       <option name="IS_MODULE_SDK" value="true" />
       <option name="ADD_CONTENT_ROOTS" value="true" />
       <option name="ADD_SOURCE_ROOTS" value="true" />
-      <option name="RUN_TOOL" value="" />
-      <option name="RUN_AS_SCRIPT" value="" />
       <option name="SCRIPT_NAME" value="$PROJECT_DIR$/examples/e7_optimal_dimensioning_energyHub.py" />
       <option name="PARAMETERS" value="" />
       <option name="SHOW_COMMAND_LINE" value="false" />
