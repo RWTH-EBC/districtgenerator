@@ -10,6 +10,9 @@ Source:
 Umweltbundesamt (2022). *Realitätsnahe Berechnung des Energiebedarfs – Ad-hoc Papier*. 8 July 2022, chapter 4.
 Authors: Bernhard von Manteuffel, Markus Offermann (Guidehouse).
 """
+import logging
+
+logger = logging.getLogger(__name__)
 
 # Thermal bridge surcharge for opaque components (category A) [table 2, DIN/TS 12831-1] in W/(m²K)
 U_THERMAL_BRIDGE = 0.05
@@ -116,3 +119,59 @@ def occupant_setpoint(h_t_spec, building_type):
     t_set_min = T_INDIRECTLY_HEATED * share + t_heated * (1 - share)
     return {"T_heated": t_heated, "indirectly_heated_share": share, "T_set_min": t_set_min,
             "T_set_min_night": t_set_min - NIGHT_SETBACK}
+
+
+class OccupantSetpointMixin:
+    """
+    H'T and occupant heating setpoint for the envelope classes of the 5R1C and 7R2C models.
+
+    The envelope class sets ``H_T_COMPONENTS``, which maps the components "wall", "roof" and "floor" to the keys of
+    ``self.A["opaque"]`` and ``self.U["opaque"]`` as (area key, U-value key). The envelope provides ``A``, ``U``,
+    ``usage_short`` and ``id``.
+    """
+
+    H_T_COMPONENTS = {"wall": ("wall", "wall"), "roof": ("roof", "roof"), "floor": ("floor", "floor")}
+
+    def calcSpecificTransmissionLoss(self):
+        """
+        Calculate the specific transmission heat loss H'T of the whole envelope (wall, roof, floor, window; floor
+        with F_x), see `specific_transmission_loss`.
+
+        Sets H_T_spec in W/(m²K).
+
+        Returns
+        -------
+        None.
+        """
+        areas = {name: self.A["opaque"][a_key] for name, (a_key, _) in self.H_T_COMPONENTS.items()}
+        u_values = {name: self.U["opaque"][u_key] for name, (_, u_key) in self.H_T_COMPONENTS.items()}
+        areas["window"] = self.A["window"]["sum"]
+        u_values["window"] = self.U["window"]
+        self.H_T_spec = specific_transmission_loss(areas, u_values, f_x={"floor": F_X_GROUND})
+
+    def adjustSetpointToEnvelope(self):
+        """
+        Adjust the heating setpoint of a residential building to the thermal quality of its envelope.
+
+        Only used with ``heating_setpoint_mode = "envelope"``. Occupants of poorly insulated buildings heat to lower
+        temperatures and heat fewer rooms directly (Umweltbundesamt 2022, chapter 4). The setpoint follows from the
+        specific transmission heat loss H'T of the whole envelope (``calcSpecificTransmissionLoss``), see
+        `occupant_setpoint`.
+
+        Only the operating setpoints change: the design heat load and the heating curve keep T_set_min of the config
+        (T_design_heating). The indirectly heated rooms (15 °C) enter T_set_min as an area-weighted mean; their share
+        is stored as partially_heated_portion for information only.
+
+        Sets H_T_spec (recalculated on every call), T_set_min, T_set_min_night and partially_heated_portion.
+
+        Returns
+        -------
+        None.
+        """
+        self.calcSpecificTransmissionLoss()
+        setpoint = occupant_setpoint(self.H_T_spec, self.usage_short)
+        self.partially_heated_portion = setpoint["indirectly_heated_share"]
+        self.T_set_min = setpoint["T_set_min"]
+        self.T_set_min_night = setpoint["T_set_min_night"]
+        logger.debug("Building %s: H'T = %.3f W/(m²K), heating setpoint %.2f °C (night %.2f °C)",
+                     self.id, self.H_T_spec, self.T_set_min, self.T_set_min_night)

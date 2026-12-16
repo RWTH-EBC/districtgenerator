@@ -218,6 +218,10 @@ class DesignBuildingConfig(BaseSettings):
     T_set_min_free_day: float = 16.0 # Minimum required indoor temperature on a non-working day in a non-residential building (for heating load calculations)
     T_set_max: float = 23.0         # Required maximum indoor temperature (for cooling load calculation) in degrees Celsius
     T_set_max_night: float = 28.0   # Required maximum indoor temperature at night (for cooling load calculation) in degrees Celsius
+    # Heating setpoint of residential buildings: 'fixed' uses T_set_min and T_set_min_night; 'envelope' follows H'T of
+    # the envelope (occupant behaviour after UBA 2022: 18-22 °C, indirectly heated rooms, night setback 3 K). Only the
+    # operation changes: the design heat load and the heating curve always use T_set_min
+    heating_setpoint_mode: Literal["fixed", "envelope"] = "fixed"
     T_bivalent: float = -2.0        # Dual mode temperature (for heat pump design) in degrees Celsius
     T_heatlimit: float = 15.0       # Limit temperature (for heat pump design)
     ventilation_rate: float = 0.5  # Room ventilation rate in 1/h (per hour)
