@@ -334,7 +334,8 @@ class Profiles:
                     "dhw_power_timeseries_W_minutely": np.zeros(int(self.nb_days * 24 * 3600 / 60)),
                     "dhw_power_timeseries_W": np.zeros(int(self.nb_days * 24 * 3600 / self.time_resolution))}
 
-            occupancy = average_occupants
+            # The profile only shapes the timing; the daily volume stays mean_drawoff_vol_per_day * number of
+            # occupants, as the volume per person already includes absences (#195)
 
             # Change resolution to s_step (used by OpenDHW) and tile to the 365 days OpenDHW expects
             occ_profile_s_step = chres.changeResolution(base_occ_profile, self.time_resolution, s_step, "mean")
