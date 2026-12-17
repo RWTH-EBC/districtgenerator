@@ -5,9 +5,11 @@
 - Heating setpoint mode (#192, changes results of residential buildings): new config parameter
   `HEATING_SETPOINT_MODE`. The default `fixed` uses `T_set_min` and `T_set_min_night` of the config (20 / 18 °C) for
   all residential buildings, as a norm calculation. `envelope` keeps the setpoint from H'T of the envelope (UBA 2022,
-  see below) for the operation; the design heat load and the heating curve always use `T_set_min`. H'T (`H_T_spec`)
-  is calculated in both modes. Unrenovated residential buildings now heat to 20 instead
-  of about 17 to 18.5 °C by default; set `HEATING_SETPOINT_MODE=envelope` for the previous results
+  see below) for the operation, and the heating curve follows the setpoint of the directly heated rooms (18 to
+  22 °C) instead of 20 °C. In both modes, the design heat load uses `T_set_min` and the night setback is
+  `T_set_min - T_set_min_night` of the config (2 K by default; previously 3 K in `envelope`). H'T (`H_T_spec`) is
+  calculated in both modes. Unrenovated residential buildings now heat to 20 instead of about 17 to 18.5 °C by
+  default; `HEATING_SETPOINT_MODE=envelope` with `T_SET_MIN_NIGHT=17` gives the previous setpoints
 - Partial retrofit of residential buildings (#181): optional scenario columns `retrofit_wall`, `retrofit_window`,
   `retrofit_roof` and `retrofit_floor` set the retrofit level of one envelope component; `partial_retrofit = 1` draws
   one to three retrofitted components according to IWU (2018), Tables 63 and 64, reproducible with `RANDOM_SEED`.
