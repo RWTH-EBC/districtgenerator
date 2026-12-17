@@ -19,6 +19,7 @@ from districtgenerator.settings.defaults import DesignBuildingConfig, PhysicsCon
 
 FIXED = DesignBuildingConfig().__dict__
 BLDGS = {**FIXED, "heating_setpoint_mode": "envelope"}
+NIGHT_SETBACK_CONFIG = FIXED["T_set_min"] - FIXED["T_set_min_night"]
 MODELS = (("5R1C", "wall", "floor"), ("7R2C", "walls", "groundfloor"))
 
 
@@ -69,6 +70,10 @@ class TestOccupantSetpoint(unittest.TestCase):
         self.assertAlmostEqual(middle["T_heated"], 20.0)
         self.assertAlmostEqual(middle["indirectly_heated_share"], 0.275)
         self.assertAlmostEqual(middle["T_set_min_night"], middle["T_set_min"] - 3.0)
+
+    def test_night_setback_parameter(self):
+        setpoint = osp.occupant_setpoint(0.65, "TH", night_setback=2.0)
+        self.assertAlmostEqual(setpoint["T_set_min_night"], setpoint["T_set_min"] - 2.0)
 
     def test_setpoint_falls_with_h_t(self):
         setpoints = [osp.occupant_setpoint(h_t, "SFH")["T_set_min"] for h_t in np.linspace(0.2, 1.2, 21)]
@@ -142,6 +147,32 @@ class TestSetpointMode(unittest.TestCase):
                 self.assertLess(env.H_T_spec, h_t_before)
                 self.assertGreater(env.T_set_min, t_set_before)
 
+    def test_night_setback_from_config_in_both_modes(self):
+        for model, _, _ in MODELS:
+            for bldgs in ({**FIXED, "T_set_min_night": 17.0}, {**BLDGS, "T_set_min_night": 17.0}):
+                with self.subTest(model=model, mode=bldgs["heating_setpoint_mode"]):
+                    env = self.envelope(model, bldgs)
+                    self.assertAlmostEqual(env.T_set_min - env.T_set_min_night, 3.0)
+
+    def test_room_temperature_of_heating_curve(self):
+        site = {"T_ne": -12.0, "T_e": np.array([25.0, 0.0, -12.0])}
+        for model, _, _ in MODELS:
+            with self.subTest(model=model):
+                fixed, envelope = self.envelope(model, FIXED), self.envelope(model, BLDGS)
+                self.assertEqual(fixed.T_room_heating_curve, FIXED["T_set_min"])
+                # heating curve follows the directly heated rooms, not the mean setpoint
+                self.assertAlmostEqual(envelope.T_room_heating_curve, envelope.T_heated)
+                self.assertGreater(envelope.T_heated, envelope.T_set_min)
+                for env in (fixed, envelope):
+                    env.compute_heating_curve(site)
+                    supply = env.heating_curve["unclustered"]["Ts_curve"]
+                    # room temperature above the heating limit, design supply temperature at T_ne
+                    self.assertAlmostEqual(supply[0], env.T_room_heating_curve)
+                    self.assertAlmostEqual(supply[2], fixed.heating_curve["unclustered"]["Ts_curve"][2])
+                # T_heated (18.5 °C) below 20 °C: lower supply temperature at 0 °C
+                self.assertLess(envelope.heating_curve["unclustered"]["Ts_curve"][1],
+                                fixed.heating_curve["unclustered"]["Ts_curve"][1])
+
     def test_mode_is_logged(self):
         for model, _, _ in MODELS:
             with self.subTest(model=model):
@@ -182,9 +213,10 @@ class TestEnvelopeSetpoint(unittest.TestCase):
                        + 0.8 * env.A["opaque"][floor] * env.U["opaque"][floor]
                        + env.A["window"]["sum"] * env.U["window"]) / sum(areas) + 0.05
                 self.assertAlmostEqual(env.H_T_spec, h_t)
-                expected = osp.occupant_setpoint(h_t, "SFH")
+                expected = osp.occupant_setpoint(h_t, "SFH", night_setback=NIGHT_SETBACK_CONFIG)
                 self.assertAlmostEqual(env.T_set_min, expected["T_set_min"])
                 self.assertAlmostEqual(env.T_set_min_night, expected["T_set_min_night"])
+                self.assertAlmostEqual(env.T_heated, expected["T_heated"])
 
     def test_each_retrofitted_component_raises_setpoint(self):
         for model, _, _ in MODELS:

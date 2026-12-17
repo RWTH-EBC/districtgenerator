@@ -135,6 +135,8 @@ class Envelope(occupant_setpoint.OccupantSetpointMixin):
         self.T_heatlimit = self.design_building_data["T_heatlimit"]
         # 'fixed': setpoints of the config; 'envelope': residential setpoint from H'T (adjustSetpointToEnvelope)
         self.heating_setpoint_mode = self.design_building_data.get("heating_setpoint_mode", "fixed")
+        # Room temperature of the heating curve; 'envelope': T_heated (adjustSetpointToEnvelope)
+        self.T_room_heating_curve = self.design_building_data["T_set_min"]
 
     def setup_ventilation(self):
         """
@@ -732,10 +734,9 @@ class Envelope(occupant_setpoint.OccupantSetpointMixin):
 
         T_ne = float(site["T_ne"])
         T_heating_curve_limit = 20.0
-        # Design room temperature of the config, also with heating_setpoint_mode = "envelope": the heating curve is
-        # set at the heat generator according to the design; occupants who heat less throttle the radiators with
-        # thermostatic valves and do not lower the heating curve
-        T_room = float(self.design_building_data["T_set_min"])
+        # T_set_min of the config, with heating_setpoint_mode = "envelope" the setpoint of the directly heated rooms
+        # (T_heated): the heating curve is set as low as the directly heated rooms allow
+        T_room = float(self.T_room_heating_curve)
         radiator_exponent = 1.3
 
         Q_rel = (T_heating_curve_limit - T_out) / (

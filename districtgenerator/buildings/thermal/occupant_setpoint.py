@@ -32,7 +32,8 @@ T_HEATED_GOOD = 22.0
 # Temperature of the indirectly heated rooms in °C (assumption, not from UBA 2022)
 T_INDIRECTLY_HEATED = 15.0
 
-# Night setback in K (UBA 2022, parameter variation after Loga et al. 2019)
+# Night setback in K (UBA 2022, parameter variation after Loga et al. 2019); default of `occupant_setpoint` only,
+# the envelopes use the night setback of the config (T_set_min - T_set_min_night)
 NIGHT_SETBACK = 3.0
 
 # Share of indirectly heated rooms for a poor and a good envelope, per building type
@@ -79,13 +80,14 @@ def specific_transmission_loss(areas, u_values, f_x=None, u_thermal_bridge=U_THE
     return h_t / area_total + u_thermal_bridge
 
 
-def occupant_setpoint(h_t_spec, building_type):
+def occupant_setpoint(h_t_spec, building_type, night_setback=NIGHT_SETBACK):
     """
     Heating setpoint from the thermal quality of the envelope (UBA 2022, chapter 4).
 
     The setpoint of the directly heated rooms rises linearly from 18 °C (H'T >= 1.0) to 22 °C (H'T <= 0.3), the
     share of indirectly heated rooms falls linearly from 40 % to 15 % (SFH, TH) or from 30 % to 10 % (MFH, AB). The
-    indirectly heated rooms are assumed at 15 °C; the building setpoint is the area-weighted mean.
+    indirectly heated rooms are assumed at 15 °C; the building setpoint is the area-weighted mean. The night
+    setpoint is the mean setpoint minus `night_setback`.
 
     Parameters
     ----------
@@ -93,6 +95,8 @@ def occupant_setpoint(h_t_spec, building_type):
         Specific transmission heat loss H'T in W/(m²K).
     building_type : str
         Residential building type: "SFH", "TH", "MFH" or "AB".
+    night_setback : float, optional
+        Night setback of the mean setpoint in K. The default is NIGHT_SETBACK (3 K, UBA 2022).
 
     Returns
     -------
@@ -118,7 +122,7 @@ def occupant_setpoint(h_t_spec, building_type):
     share = share_poor + quality * (share_good - share_poor)
     t_set_min = T_INDIRECTLY_HEATED * share + t_heated * (1 - share)
     return {"T_heated": t_heated, "indirectly_heated_share": share, "T_set_min": t_set_min,
-            "T_set_min_night": t_set_min - NIGHT_SETBACK}
+            "T_set_min_night": t_set_min - night_setback}
 
 
 class OccupantSetpointMixin:
@@ -127,7 +131,7 @@ class OccupantSetpointMixin:
 
     The envelope class sets ``H_T_COMPONENTS``, which maps the components "wall", "roof" and "floor" to the keys of
     ``self.A["opaque"]`` and ``self.U["opaque"]`` as (area key, U-value key). The envelope provides ``A``, ``U``,
-    ``usage_short`` and ``id``.
+    ``usage_short``, ``id`` and ``design_building_data``.
     """
 
     H_T_COMPONENTS = {"wall": ("wall", "wall"), "roof": ("roof", "roof"), "floor": ("floor", "floor")}
@@ -158,20 +162,27 @@ class OccupantSetpointMixin:
         specific transmission heat loss H'T of the whole envelope (``calcSpecificTransmissionLoss``), see
         `occupant_setpoint`.
 
-        Only the operating setpoints change: the design heat load and the heating curve keep T_set_min of the config
-        (T_design_heating). The indirectly heated rooms (15 °C) enter T_set_min as an area-weighted mean; their share
-        is stored as partially_heated_portion for information only.
+        The design heat load keeps T_set_min of the config (T_design_heating, DIN/TS 12831-1). The heating curve
+        follows the setpoint of the directly heated rooms (T_heated), as for a heating curve that is set as low as
+        the directly heated rooms allow; the indirectly heated rooms (15 °C) do not determine the supply temperature.
+        They enter T_set_min as an area-weighted mean; their share is stored as partially_heated_portion. The night
+        setback is the one of the config (T_set_min - T_set_min_night), as in heating_setpoint_mode = "fixed".
 
-        Sets H_T_spec (recalculated on every call), T_set_min, T_set_min_night and partially_heated_portion.
+        Sets H_T_spec (recalculated on every call), T_set_min, T_set_min_night, T_heated, T_room_heating_curve and
+        partially_heated_portion.
 
         Returns
         -------
         None.
         """
         self.calcSpecificTransmissionLoss()
-        setpoint = occupant_setpoint(self.H_T_spec, self.usage_short)
+        night_setback = self.design_building_data["T_set_min"] - self.design_building_data["T_set_min_night"]
+        setpoint = occupant_setpoint(self.H_T_spec, self.usage_short, night_setback=night_setback)
         self.partially_heated_portion = setpoint["indirectly_heated_share"]
         self.T_set_min = setpoint["T_set_min"]
         self.T_set_min_night = setpoint["T_set_min_night"]
-        logger.debug("Building %s: H'T = %.3f W/(m²K), heating setpoint %.2f °C (night %.2f °C)",
-                     self.id, self.H_T_spec, self.T_set_min, self.T_set_min_night)
+        self.T_heated = setpoint["T_heated"]
+        self.T_room_heating_curve = self.T_heated
+        logger.debug("Building %s: H'T = %.3f W/(m²K), heating setpoint %.2f °C (night %.2f °C), "
+                     "heating curve for %.2f °C", self.id, self.H_T_spec, self.T_set_min, self.T_set_min_night,
+                     self.T_room_heating_curve)
