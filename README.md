@@ -229,6 +229,13 @@ In your own config file, set `RANDOM_SEED=42` for repeatable stochastic building
 leave it empty for unrestricted randomness. Set `DESIGN_ENERGY_HUB=True` to request an energy hub without a thermal network. 
 Enable technologies separately, e.g. `C_PV__FEASIBLE=True`. Heating networks trigger hub design automatically.
 
+The heating setpoint of residential buildings is fixed by default (`T_set_min` = 20 °C, `T_set_min_night` = 18 °C).
+Set `HEATING_SETPOINT_MODE=envelope` to model occupant behaviour instead: the setpoint then follows H'T of the
+envelope (UBA 2022: 18 to 22 °C in the directly heated rooms, indirectly heated rooms at 15 °C), so unrenovated
+buildings are heated less and retrofitted buildings more. The heating curve then follows the setpoint of the directly
+heated rooms. In both modes, the design heat load uses `T_set_min` (DIN/TS 12831-1) and the night setback is
+`T_set_min - T_set_min_night` (2 K by default; UBA 2022 assumes 3 K, i.e. `T_SET_MIN_NIGHT=17`).
+
 ## Workflow of the DistrictGenerator
 
 The district generator integrates multiple open-source tools and databases. 

@@ -179,7 +179,7 @@ class Surface:
         else:
             return R1_t["7"], C1_t["7"]
 
-class Envelope:
+class Envelope(occupant_setpoint.OccupantSetpointMixin):
     """
     Represent a building envelope with a VDI 6007-based 7R2C thermal model.
 
@@ -235,6 +235,9 @@ class Envelope:
 
     """
 
+    # (area key, U-value key) of the components of H'T, see OccupantSetpointMixin
+    H_T_COMPONENTS = {"wall": ("walls", "wall"), "roof": ("roof", "roof"), "floor": ("groundfloor", "groundfloor")}
+
     def __init__(self, prj, building_params, construction_data, physics, design_building_data, SIA2024 = None,
                  component_construction_data=None):
         """
@@ -285,7 +288,11 @@ class Envelope:
         self.loadComponentProperties(prj)
         self.loadAreas(prj)
         if self.is_residential:
-            self.adjustSetpointToEnvelope()
+            logger.debug("Building %s: heating setpoint mode '%s'", self.id, self.heating_setpoint_mode)
+            if self.heating_setpoint_mode == "envelope":
+                self.adjustSetpointToEnvelope()
+            else:
+                self.calcSpecificTransmissionLoss()
         self.build_surface_list()
         self.setup_ventilation()
 
@@ -315,33 +322,10 @@ class Envelope:
         self.ventilationRate = self.design_building_data["ventilation_rate"]
         self.T_bivalent = self.design_building_data["T_bivalent"]
         self.T_heatlimit = self.design_building_data["T_heatlimit"]
-
-    def adjustSetpointToEnvelope(self):
-        """
-        Adjust the heating setpoint of a residential building to the thermal quality of its envelope.
-
-        Occupants of poorly insulated buildings heat to lower temperatures and heat fewer rooms directly
-        (Umweltbundesamt 2022, chapter 4). The setpoint follows from the specific transmission heat loss H'T of the
-        whole envelope (wall, roof, floor, window; floor with F_x), see `occupant_setpoint`.
-
-        Sets T_set_min, T_set_min_night, H_T_spec and partially_heated_portion (share of indirectly heated rooms).
-
-        Returns
-        -------
-        None.
-        """
-        areas = {"wall": self.A["opaque"]["walls"], "roof": self.A["opaque"]["roof"],
-                 "floor": self.A["opaque"]["groundfloor"], "window": self.A["window"]["sum"]}
-        u_values = {"wall": self.U["opaque"]["wall"], "roof": self.U["opaque"]["roof"],
-                    "floor": self.U["opaque"]["groundfloor"], "window": self.U["window"]}
-        self.H_T_spec = occupant_setpoint.specific_transmission_loss(
-            areas, u_values, f_x={"floor": occupant_setpoint.F_X_GROUND})
-        setpoint = occupant_setpoint.occupant_setpoint(self.H_T_spec, self.usage_short)
-        self.partially_heated_portion = setpoint["indirectly_heated_share"]
-        self.T_set_min = setpoint["T_set_min"]
-        self.T_set_min_night = setpoint["T_set_min_night"]
-        logger.debug("Building %s: H'T = %.3f W/(m²K), heating setpoint %.2f °C (night %.2f °C)",
-                     self.id, self.H_T_spec, self.T_set_min, self.T_set_min_night)
+        # 'fixed': setpoints of the config; 'envelope': residential setpoint from H'T (adjustSetpointToEnvelope)
+        self.heating_setpoint_mode = self.design_building_data.get("heating_setpoint_mode", "fixed")
+        # Room temperature of the heating curve; 'envelope': T_heated (adjustSetpointToEnvelope)
+        self.T_room_heating_curve = self.design_building_data["T_set_min"]
 
     def setup_ventilation(self):
         """
@@ -1159,7 +1143,9 @@ class Envelope:
 
         T_ne = float(site["T_ne"])
         T_heating_curve_limit = 20.0
-        T_room = float(self.design_building_data["T_set_min"])
+        # T_set_min of the config, with heating_setpoint_mode = "envelope" the setpoint of the directly heated rooms
+        # (T_heated): the heating curve is set as low as the directly heated rooms allow
+        T_room = float(self.T_room_heating_curve)
         radiator_exponent = 1.3
 
         Q_rel = (T_heating_curve_limit - T_out) / (

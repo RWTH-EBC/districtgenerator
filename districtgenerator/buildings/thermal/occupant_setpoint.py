@@ -10,6 +10,9 @@ Source:
 Umweltbundesamt (2022). *Realitätsnahe Berechnung des Energiebedarfs – Ad-hoc Papier*. 8 July 2022, chapter 4.
 Authors: Bernhard von Manteuffel, Markus Offermann (Guidehouse).
 """
+import logging
+
+logger = logging.getLogger(__name__)
 
 # Thermal bridge surcharge for opaque components (category A) [table 2, DIN/TS 12831-1] in W/(m²K)
 U_THERMAL_BRIDGE = 0.05
@@ -29,7 +32,8 @@ T_HEATED_GOOD = 22.0
 # Temperature of the indirectly heated rooms in °C (assumption, not from UBA 2022)
 T_INDIRECTLY_HEATED = 15.0
 
-# Night setback in K (UBA 2022, parameter variation after Loga et al. 2019)
+# Night setback in K (UBA 2022, parameter variation after Loga et al. 2019); default of `occupant_setpoint` only,
+# the envelopes use the night setback of the config (T_set_min - T_set_min_night)
 NIGHT_SETBACK = 3.0
 
 # Share of indirectly heated rooms for a poor and a good envelope, per building type
@@ -76,13 +80,14 @@ def specific_transmission_loss(areas, u_values, f_x=None, u_thermal_bridge=U_THE
     return h_t / area_total + u_thermal_bridge
 
 
-def occupant_setpoint(h_t_spec, building_type):
+def occupant_setpoint(h_t_spec, building_type, night_setback=NIGHT_SETBACK):
     """
     Heating setpoint from the thermal quality of the envelope (UBA 2022, chapter 4).
 
     The setpoint of the directly heated rooms rises linearly from 18 °C (H'T >= 1.0) to 22 °C (H'T <= 0.3), the
     share of indirectly heated rooms falls linearly from 40 % to 15 % (SFH, TH) or from 30 % to 10 % (MFH, AB). The
-    indirectly heated rooms are assumed at 15 °C; the building setpoint is the area-weighted mean.
+    indirectly heated rooms are assumed at 15 °C; the building setpoint is the area-weighted mean. The night
+    setpoint is the mean setpoint minus `night_setback`.
 
     Parameters
     ----------
@@ -90,6 +95,8 @@ def occupant_setpoint(h_t_spec, building_type):
         Specific transmission heat loss H'T in W/(m²K).
     building_type : str
         Residential building type: "SFH", "TH", "MFH" or "AB".
+    night_setback : float, optional
+        Night setback of the mean setpoint in K. The default is NIGHT_SETBACK (3 K, UBA 2022).
 
     Returns
     -------
@@ -115,4 +122,67 @@ def occupant_setpoint(h_t_spec, building_type):
     share = share_poor + quality * (share_good - share_poor)
     t_set_min = T_INDIRECTLY_HEATED * share + t_heated * (1 - share)
     return {"T_heated": t_heated, "indirectly_heated_share": share, "T_set_min": t_set_min,
-            "T_set_min_night": t_set_min - NIGHT_SETBACK}
+            "T_set_min_night": t_set_min - night_setback}
+
+
+class OccupantSetpointMixin:
+    """
+    H'T and occupant heating setpoint for the envelope classes of the 5R1C and 7R2C models.
+
+    The envelope class sets ``H_T_COMPONENTS``, which maps the components "wall", "roof" and "floor" to the keys of
+    ``self.A["opaque"]`` and ``self.U["opaque"]`` as (area key, U-value key). The envelope provides ``A``, ``U``,
+    ``usage_short``, ``id`` and ``design_building_data``.
+    """
+
+    H_T_COMPONENTS = {"wall": ("wall", "wall"), "roof": ("roof", "roof"), "floor": ("floor", "floor")}
+
+    def calcSpecificTransmissionLoss(self):
+        """
+        Calculate the specific transmission heat loss H'T of the whole envelope (wall, roof, floor, window; floor
+        with F_x), see `specific_transmission_loss`.
+
+        Sets H_T_spec in W/(m²K).
+
+        Returns
+        -------
+        None.
+        """
+        areas = {name: self.A["opaque"][a_key] for name, (a_key, _) in self.H_T_COMPONENTS.items()}
+        u_values = {name: self.U["opaque"][u_key] for name, (_, u_key) in self.H_T_COMPONENTS.items()}
+        areas["window"] = self.A["window"]["sum"]
+        u_values["window"] = self.U["window"]
+        self.H_T_spec = specific_transmission_loss(areas, u_values, f_x={"floor": F_X_GROUND})
+
+    def adjustSetpointToEnvelope(self):
+        """
+        Adjust the heating setpoint of a residential building to the thermal quality of its envelope.
+
+        Only used with ``heating_setpoint_mode = "envelope"``. Occupants of poorly insulated buildings heat to lower
+        temperatures and heat fewer rooms directly (Umweltbundesamt 2022, chapter 4). The setpoint follows from the
+        specific transmission heat loss H'T of the whole envelope (``calcSpecificTransmissionLoss``), see
+        `occupant_setpoint`.
+
+        The design heat load keeps T_set_min of the config (T_design_heating, DIN/TS 12831-1). The heating curve
+        follows the setpoint of the directly heated rooms (T_heated), as for a heating curve that is set as low as
+        the directly heated rooms allow; the indirectly heated rooms (15 °C) do not determine the supply temperature.
+        They enter T_set_min as an area-weighted mean; their share is stored as partially_heated_portion. The night
+        setback is the one of the config (T_set_min - T_set_min_night), as in heating_setpoint_mode = "fixed".
+
+        Sets H_T_spec (recalculated on every call), T_set_min, T_set_min_night, T_heated, T_room_heating_curve and
+        partially_heated_portion.
+
+        Returns
+        -------
+        None.
+        """
+        self.calcSpecificTransmissionLoss()
+        night_setback = self.design_building_data["T_set_min"] - self.design_building_data["T_set_min_night"]
+        setpoint = occupant_setpoint(self.H_T_spec, self.usage_short, night_setback=night_setback)
+        self.partially_heated_portion = setpoint["indirectly_heated_share"]
+        self.T_set_min = setpoint["T_set_min"]
+        self.T_set_min_night = setpoint["T_set_min_night"]
+        self.T_heated = setpoint["T_heated"]
+        self.T_room_heating_curve = self.T_heated
+        logger.debug("Building %s: H'T = %.3f W/(m²K), heating setpoint %.2f °C (night %.2f °C), "
+                     "heating curve for %.2f °C", self.id, self.H_T_spec, self.T_set_min, self.T_set_min_night,
+                     self.T_room_heating_curve)

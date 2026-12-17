@@ -2,18 +2,24 @@
 """
 Tests of the heating setpoint from the specific transmission heat loss H'T (occupant behaviour, UBA 2022).
 
-Covers the functions in buildings/thermal/occupant_setpoint.py and their use in the 5R1C and 7R2C envelopes.
+Covers the functions in buildings/thermal/occupant_setpoint.py and their use in the 5R1C and 7R2C envelopes with
+heating_setpoint_mode = "envelope", and the default "fixed" setpoint of the config.
 """
+import os
 import unittest
+from unittest.mock import patch
 
 import numpy as np
+from pydantic import ValidationError
 from teaser.project import Project
 
 from districtgenerator.buildings import thermal
 from districtgenerator.buildings.thermal import occupant_setpoint as osp
 from districtgenerator.settings.defaults import DesignBuildingConfig, PhysicsConfig
 
-BLDGS = DesignBuildingConfig().__dict__
+FIXED = DesignBuildingConfig().__dict__
+BLDGS = {**FIXED, "heating_setpoint_mode": "envelope"}
+NIGHT_SETBACK_CONFIG = FIXED["T_set_min"] - FIXED["T_set_min_night"]
 MODELS = (("5R1C", "wall", "floor"), ("7R2C", "walls", "groundfloor"))
 
 
@@ -65,6 +71,10 @@ class TestOccupantSetpoint(unittest.TestCase):
         self.assertAlmostEqual(middle["indirectly_heated_share"], 0.275)
         self.assertAlmostEqual(middle["T_set_min_night"], middle["T_set_min"] - 3.0)
 
+    def test_night_setback_parameter(self):
+        setpoint = osp.occupant_setpoint(0.65, "TH", night_setback=2.0)
+        self.assertAlmostEqual(setpoint["T_set_min_night"], setpoint["T_set_min"] - 2.0)
+
     def test_setpoint_falls_with_h_t(self):
         setpoints = [osp.occupant_setpoint(h_t, "SFH")["T_set_min"] for h_t in np.linspace(0.2, 1.2, 21)]
         self.assertTrue(all(a >= b for a, b in zip(setpoints, setpoints[1:])))
@@ -74,8 +84,105 @@ class TestOccupantSetpoint(unittest.TestCase):
             osp.occupant_setpoint(0.5, "OB")
 
 
+class TestSetpointMode(unittest.TestCase):
+    """heating_setpoint_mode: 'fixed' by default, 'envelope' on request."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.prj = Project()
+        cls.prj.add_residential(name="ResidentialBuildingTabula", geometry_data="tabula_de_single_family_house",
+                                construction_data="tabula_de_standard", year_of_construction=1970,
+                                number_of_floors=2, height_of_floors=2.5, net_leased_area=140)
+
+    def envelope(self, model, bldgs, construction_data="tabula_de_standard", component_construction_data=None):
+        params = {"id": 0, "id_teaser": 0, "year": 1970, "retrofit": 0, "building": "SFH"}
+        return thermal.get_envelope_class(model)(prj=self.prj, building_params=params,
+                                                 construction_data=construction_data,
+                                                 physics=PhysicsConfig().__dict__, design_building_data=bldgs,
+                                                 component_construction_data=component_construction_data)
+
+    def test_default_is_fixed(self):
+        self.assertEqual(DesignBuildingConfig().heating_setpoint_mode, "fixed")
+
+    def test_mode_from_environment_and_invalid_mode(self):
+        with patch.dict(os.environ, {"HEATING_SETPOINT_MODE": "envelope"}):
+            self.assertEqual(DesignBuildingConfig().heating_setpoint_mode, "envelope")
+        with self.assertRaises(ValidationError):
+            DesignBuildingConfig(heating_setpoint_mode="h_t")
+
+    def test_fixed_setpoint_from_config(self):
+        variants = {"standard": ("tabula_de_standard", None), "retrofit": ("tabula_de_retrofit", None),
+                    "partial": ("tabula_de_standard", {"wall": "tabula_de_retrofit"})}
+        for model, _, _ in MODELS:
+            for name, (construction, components) in variants.items():
+                with self.subTest(model=model, variant=name):
+                    env = self.envelope(model, FIXED, construction, components)
+                    self.assertEqual(env.T_set_min, FIXED["T_set_min"])
+                    self.assertEqual(env.T_set_min_night, FIXED["T_set_min_night"])
+                    self.assertFalse(hasattr(env, "partially_heated_portion"))
+                    # H'T is calculated in both modes
+                    self.assertGreater(env.H_T_spec, 0)
+
+    def test_same_h_t_in_both_modes(self):
+        for model, _, _ in MODELS:
+            with self.subTest(model=model):
+                fixed, envelope = self.envelope(model, FIXED), self.envelope(model, BLDGS)
+                self.assertAlmostEqual(fixed.H_T_spec, envelope.H_T_spec)
+                self.assertNotAlmostEqual(fixed.T_set_min, envelope.T_set_min)
+
+    def test_design_temperature_not_adjusted(self):
+        for model, _, _ in MODELS:
+            with self.subTest(model=model):
+                env = self.envelope(model, BLDGS)
+                self.assertEqual(env.T_design_heating, FIXED["T_set_min"])
+                self.assertLess(env.T_set_min, env.T_design_heating)
+
+    def test_setpoint_recalculated_after_change_of_u_values(self):
+        for model, _, _ in MODELS:
+            with self.subTest(model=model):
+                env = self.envelope(model, BLDGS)
+                h_t_before, t_set_before = env.H_T_spec, env.T_set_min
+                env.U["window"] = env.U["window"] * 0.5
+                env.adjustSetpointToEnvelope()
+                self.assertLess(env.H_T_spec, h_t_before)
+                self.assertGreater(env.T_set_min, t_set_before)
+
+    def test_night_setback_from_config_in_both_modes(self):
+        for model, _, _ in MODELS:
+            for bldgs in ({**FIXED, "T_set_min_night": 17.0}, {**BLDGS, "T_set_min_night": 17.0}):
+                with self.subTest(model=model, mode=bldgs["heating_setpoint_mode"]):
+                    env = self.envelope(model, bldgs)
+                    self.assertAlmostEqual(env.T_set_min - env.T_set_min_night, 3.0)
+
+    def test_room_temperature_of_heating_curve(self):
+        site = {"T_ne": -12.0, "T_e": np.array([25.0, 0.0, -12.0])}
+        for model, _, _ in MODELS:
+            with self.subTest(model=model):
+                fixed, envelope = self.envelope(model, FIXED), self.envelope(model, BLDGS)
+                self.assertEqual(fixed.T_room_heating_curve, FIXED["T_set_min"])
+                # heating curve follows the directly heated rooms, not the mean setpoint
+                self.assertAlmostEqual(envelope.T_room_heating_curve, envelope.T_heated)
+                self.assertGreater(envelope.T_heated, envelope.T_set_min)
+                for env in (fixed, envelope):
+                    env.compute_heating_curve(site)
+                    supply = env.heating_curve["unclustered"]["Ts_curve"]
+                    # room temperature above the heating limit, design supply temperature at T_ne
+                    self.assertAlmostEqual(supply[0], env.T_room_heating_curve)
+                    self.assertAlmostEqual(supply[2], fixed.heating_curve["unclustered"]["Ts_curve"][2])
+                # T_heated (18.5 °C) below 20 °C: lower supply temperature at 0 °C
+                self.assertLess(envelope.heating_curve["unclustered"]["Ts_curve"][1],
+                                fixed.heating_curve["unclustered"]["Ts_curve"][1])
+
+    def test_mode_is_logged(self):
+        for model, _, _ in MODELS:
+            with self.subTest(model=model):
+                with self.assertLogs("districtgenerator.buildings.thermal", level="DEBUG") as logs:
+                    self.envelope(model, FIXED)
+                self.assertTrue(any("heating setpoint mode 'fixed'" in line for line in logs.output))
+
+
 class TestEnvelopeSetpoint(unittest.TestCase):
-    """Envelopes set the setpoint from H'T of their own building."""
+    """With heating_setpoint_mode = 'envelope', envelopes set the setpoint from H'T of their own building."""
 
     @classmethod
     def setUpClass(cls):
@@ -106,9 +213,10 @@ class TestEnvelopeSetpoint(unittest.TestCase):
                        + 0.8 * env.A["opaque"][floor] * env.U["opaque"][floor]
                        + env.A["window"]["sum"] * env.U["window"]) / sum(areas) + 0.05
                 self.assertAlmostEqual(env.H_T_spec, h_t)
-                expected = osp.occupant_setpoint(h_t, "SFH")
+                expected = osp.occupant_setpoint(h_t, "SFH", night_setback=NIGHT_SETBACK_CONFIG)
                 self.assertAlmostEqual(env.T_set_min, expected["T_set_min"])
                 self.assertAlmostEqual(env.T_set_min_night, expected["T_set_min_night"])
+                self.assertAlmostEqual(env.T_heated, expected["T_heated"])
 
     def test_each_retrofitted_component_raises_setpoint(self):
         for model, _, _ in MODELS:
