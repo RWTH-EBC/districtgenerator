@@ -688,8 +688,9 @@ class Scenario(BaseSettings):
     geometry_seed_from_gml_id: bool = False
     # PV on the roof segments of the scenario (columns surfaceAreaSuitableForSolarPV, roofInclination,
     # cardinalDirection): the net areas are covered with whole modules, each segment with its own tilt and azimuth.
-    # Buildings without usable segments, and all buildings with False, use the standard PV calculation
-    # (f_PV1/f_PV2 or f_PV of the TABULA roof).
+    # The STC area (f_STC of the TABULA roof) is split over the segments for its generation. Buildings without
+    # usable segments use the standard PV calculation (f_PV of the TABULA roof), with the generation scaled to the
+    # whole modules. False: standard PV calculation for all buildings, as in develop.
     pv_roof_segments: bool = False
     # Logging: if DG_LOG_LEVEL or DG_LOG_FILE is set, the Datahandler calls districtgenerator.setup_logging().
     # Leave both empty (None) to keep the logging setup of your application.

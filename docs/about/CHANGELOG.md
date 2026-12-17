@@ -39,6 +39,10 @@
 - aix-heat-dev (compas): new config parameter `PV_ROOF_SEGMENTS` places PV on the roof segments of the scenario
   (net areas, whole modules per segment, own tilt and azimuth); the column `f_PV` is used as `f_PV1` with
   `f_PV2 = 0`. New module `energy_systems/roof_pv.py`
+- aix-heat-dev (compas), `PV_ROOF_SEGMENTS`: the solar thermal generation is calculated on the roof segments (STC
+  area of `f_STC` split over the segments by module area) instead of the TABULA roof; for buildings without usable
+  segments the standard PV generation is scaled to the area of the whole modules. Generation / area now gives the
+  specific yield of PV and STC for all buildings (changes results with `PV_ROOF_SEGMENTS=True` only)
 - aix-heat-dev (compas): `generateDistrictComplete`/`generateDemands` accept `allow_hybrid` (load buildings whose
   files are already saved, calculate the others) and `user_profiles_path` (take the user profiles of residential
   buildings from a base run, matched by `gmlId`). New module `file_io/profile_reuse.py`
