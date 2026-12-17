@@ -10,6 +10,9 @@
   `T_set_min - T_set_min_night` of the config (2 K by default; previously 3 K in `envelope`). H'T (`H_T_spec`) is
   calculated in both modes. Unrenovated residential buildings now heat to 20 instead of about 17 to 18.5 °C by
   default; `HEATING_SETPOINT_MODE=envelope` with `T_SET_MIN_NIGHT=17` gives the previous setpoints
+- Fix (#195, changes results): the daily DHW volume follows the number of occupants again, not the annual mean of
+  the occupancy profile (since #141 about 30 % too low, as the volume per person already includes absences). The
+  occupancy profile still shapes the timing of the draw-offs
 - Partial retrofit of residential buildings (#181): optional scenario columns `retrofit_wall`, `retrofit_window`,
   `retrofit_roof` and `retrofit_floor` set the retrofit level of one envelope component; `partial_retrofit = 1` draws
   one to three retrofitted components according to IWU (2018), Tables 63 and 64, reproducible with `RANDOM_SEED`.
