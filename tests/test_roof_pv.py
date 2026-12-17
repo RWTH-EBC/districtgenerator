@@ -89,21 +89,47 @@ def test_prepare_again_removes_old_segments():
 
 # --- generation ---
 
-def test_generation_is_sum_of_segments_and_stc_as_in_develop():
+def segment_profiles(segments):
+    """PV and STC generation of each (area, tilt, azimuth) segment, fully covered."""
+    return [technologies.calc_pv_and_stc_profile(FakeSun(), TIME, SITE, DEVICES, area_roof=area, beta=[beta],
+                                                 gamma=[gamma], usageFactorPV1=1.0, usageFactorPV2=0,
+                                                 usageFactorSTC=1.0)
+            for area, beta, gamma in segments]
+
+
+def test_generation_is_sum_of_segments():
     b = building(surfaceAreaSuitableForSolarPV="42.0|38.5", roofInclination="35|0", cardinalDirection="-90|90")
     roof_pv.prepare_roof_pv(b, DEVICES, enabled=True)
     pv, stc = roof_pv.calc_roof_pv_and_stc_profile(FakeSun(), TIME, SITE, DEVICES, b)
 
-    expected_pv = sum(technologies.calc_pv_and_stc_profile(FakeSun(), TIME, SITE, DEVICES, area_roof=area,
-                                                           beta=[beta], gamma=[gamma], usageFactorPV1=1.0,
-                                                           usageFactorPV2=0, usageFactorSTC=0)[0]
-                      for area, beta, gamma in ((41.6, 35, -90), (38.4, 35, 90)))
+    profiles = segment_profiles(((41.6, 35, -90), (38.4, 35, 90)))
+    np.testing.assert_allclose(pv, sum(p for p, _ in profiles))
+    # STC area of develop (f_STC 0.3 * TABULA roof 100 m²) split over the segments like their module area (80 m²)
+    np.testing.assert_allclose(stc, sum(s for _, s in profiles) * 30.0 / 80.0)
+    assert pv.max() > 0 and stc.max() > 0
+
+
+def test_stc_specific_yield_is_area_weighted_mean_of_segments():
+    b = building(surfaceAreaSuitableForSolarPV="42.0|38.5", roofInclination="30|0", cardinalDirection="-90|90")
+    roof_pv.prepare_roof_pv(b, DEVICES, enabled=True)
+    _, stc = roof_pv.calc_roof_pv_and_stc_profile(FakeSun(), TIME, SITE, DEVICES, b)
+
+    (_, stc1), (_, stc2) = segment_profiles(((41.6, 30, -90), (38.4, 35, 90)))
+    weighted = (stc1 + stc2) / 80.0  # per m² of each segment, weighted with its module area
+    np.testing.assert_allclose(stc / 30.0, weighted)
+
+
+def test_stc_on_tabula_roof_if_no_segment_holds_a_module():
+    b = building(surfaceAreaSuitableForSolarPV="1.0|1.2", roofInclination="35|35", cardinalDirection="-90|90")
+    assert roof_pv.prepare_roof_pv(b, DEVICES, enabled=True)
+    assert roof_pv.roof_pv_area(b) == 0
+    pv, stc = roof_pv.calc_roof_pv_and_stc_profile(FakeSun(), TIME, SITE, DEVICES, b)
+
     _, expected_stc = technologies.calc_pv_and_stc_profile(FakeSun(), TIME, SITE, DEVICES, area_roof=100.0,
                                                            beta=[35], gamma=[0.0], usageFactorPV1=0,
                                                            usageFactorPV2=0, usageFactorSTC=0.3)
-    np.testing.assert_allclose(pv, expected_pv)
+    assert not pv.any()
     np.testing.assert_allclose(stc, expected_stc)
-    assert pv.max() > 0 and stc.max() > 0
 
 
 def test_generation_uses_tilt_and_azimuth_of_each_segment():
@@ -111,8 +137,26 @@ def test_generation_uses_tilt_and_azimuth_of_each_segment():
     roof_pv.prepare_roof_pv(b, DEVICES, enabled=True)
     sun = FakeSun()
     roof_pv.calc_roof_pv_and_stc_profile(sun, TIME, SITE, DEVICES, b)
-    # Each call of calc_pv_and_stc_profile asks for side 1 first; the last call is the STC on the TABULA roof
-    assert (30.0, -90.0) in sun.calls and (35, 90.0) in sun.calls and (35, 0.0) in sun.calls
+    # One call of calc_pv_and_stc_profile per segment (side 1 and the opposite side 2), none on the TABULA roof
+    assert sun.calls == [(30.0, -90.0), (30.0, 90.0), (35, 90.0), (35, -90.0)]
+
+
+# --- standard PV of buildings without segments ---
+
+def test_match_pv_to_modules_scales_to_module_area():
+    b = building()  # f_PV 0.5 -> f_PV1 0.5, f_PV2 0 (load_scenario); TABULA roof 100 m²
+    b["buildingFeatures"].update({"f_PV1": 0.5, "f_PV2": 0.0})
+    b["capacities"] = {"PV": {"area": 49.6}}  # 31 whole modules of 1.6 m² on 50 m²
+    generation = np.linspace(0, 5000, STEPS)
+    np.testing.assert_allclose(roof_pv.match_pv_to_modules(generation, b), generation * 49.6 / 50.0)
+
+
+def test_match_pv_to_modules_without_pv_share():
+    b = building()
+    b["buildingFeatures"].update({"f_PV1": 0.0, "f_PV2": 0.0})
+    b["capacities"] = {"PV": {"area": 0.0}}
+    generation = np.zeros(STEPS)
+    assert roof_pv.match_pv_to_modules(generation, b) is generation
 
 
 # --- f_PV in compas scenarios ---
@@ -131,3 +175,26 @@ def test_develop_scenario_keeps_its_pv_columns(tmp_path):
     scenario = load_scenario(str(tmp_path), "develop")
     assert scenario["f_PV1"].tolist() == [0.3]
     assert scenario["f_PV2"].tolist() == [0.2]
+
+
+@pytest.mark.parametrize("enabled, factor", [(True, 38.4 / 40.0), (False, 1.0)])
+def test_design_scales_standard_pv_only_with_roof_segments(tmp_path, enabled, factor):
+    from unittest.mock import patch
+    from districtgenerator.energy_systems import building_energy_system
+
+    b = building(roofShape="", cardinalDirection="", roofInclination="", surfaceAreaSuitableForSolarPV="")
+    b["buildingFeatures"].update({"heater": "HP", "f_PV1": 0.4, "f_PV2": 0.0})  # 40 m² share, 24 modules
+    b["user"] = types.SimpleNamespace()
+    data = types.SimpleNamespace(district=[b], physics={}, decentral_device_data=DEVICES, design_building_data={},
+                                 time=TIME, site=SITE, generation_path=str(tmp_path), pv_roof_segments=enabled)
+    profile = np.linspace(0, 4000, STEPS)
+
+    with patch.object(building_energy_system, "BES") as bes, \
+            patch.object(building_energy_system.technologies, "get_heating_candidates", return_value=[]), \
+            patch.object(building_energy_system.technologies, "calc_pv_and_stc_profile",
+                         return_value=(profile, 2 * profile)):
+        bes.return_value.designECS.return_value = {"PV": {"area": 38.4}}
+        building_energy_system.design_decentral_devices(data, saveGenerationProfiles=False)
+
+    np.testing.assert_allclose(b["user"].generationPV, profile * factor)
+    np.testing.assert_allclose(b["user"].generationSTC, 2 * profile)

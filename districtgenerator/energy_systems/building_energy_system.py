@@ -322,6 +322,9 @@ def design_decentral_devices(data, saveGenerationProfiles=True):
                                                      usageFactorPV1=building["buildingFeatures"]["f_PV1"],
                                                      usageFactorPV2=building["buildingFeatures"]["f_PV2"],
                                                      usageFactorSTC=building["buildingFeatures"]["f_STC"])
+            if getattr(data, "pv_roof_segments", False):
+                # compas (PV_ROOF_SEGMENTS): generation of the whole modules, as for buildings with segments
+                building["user"].generationPV = roof_pv.match_pv_to_modules(building["user"].generationPV, building)
 
         # optionally save generation profiles
         if saveGenerationProfiles == True:
