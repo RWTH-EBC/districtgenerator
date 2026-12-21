@@ -167,7 +167,7 @@ The `heating_system` column must contain one of the following values:
 
 Notes (based on mapping checks/logic):
 - Buildings are filtered out if values are missing/invalid or if:
-  - `gross_floor_area` is missing/≤0 or > 20000
+  - `gross_floor_area` is missing/≤0 or > `wkb_max_gross_floor_area` (default 25000 m², set in `DesignBuildingConfig`)
   - `heat_relevance` is not `wärmerelevant`
   - `renovation_state_simulated` is not one of: `unsaniert`, `teilsaniert`, `vollsaniert`, `saniert`
 - If `construction_year` is missing/unparseable, the building is kept with the default year 1980 and a message is printed.

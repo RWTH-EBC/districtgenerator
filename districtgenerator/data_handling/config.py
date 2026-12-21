@@ -124,6 +124,7 @@ class DesignBuildingConfig(BaseSettings):
     T_heatlimit: float = 15.0       # Limit temperature (for heat pump design)
     ventilation_rate: float = 0.5  # Room ventilation rate in 1/h (per hour)
     thermal_model_type: str = '7R2C'  # Thermal building model type. Possible entries are '5R1C' and '7R2C'. 7R2C is only supported for residential buildings; non-residential buildings automatically use 5R1C due to missing parameters for the 7R2C model.
+    wkb_max_gross_floor_area: float = 25000.0  # Berlin heat cadastre (WKB) import: buildings with a larger gross floor area in m² are skipped as implausible.
 
     # --- Decentral HPs sink temperature (mean of supply & return) by age class and retrofit level ---
     # retrofit: 0=standard, 1=retrofit, 2=advanced retrofit

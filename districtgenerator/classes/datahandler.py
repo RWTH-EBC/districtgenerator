@@ -2841,7 +2841,7 @@ class Datahandler:
                     "invalid gross floor area"
                 )
                 return None
-            if area > 20000:
+            if area > self.design_building_data["wkb_max_gross_floor_area"]:
                 print_row_problem(
                     row_index, alkis_id, "gross_floor_area", row.get("gross_floor_area"),
                     "gross floor area is implausibly large"
