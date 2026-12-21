@@ -333,7 +333,8 @@ class Datahandler:
         logger.info(f"Generating envelopes and users of {len(self.district)} buildings.")
         district_buildings.generate_buildings(self)
 
-    def generateDemands(self, calcUserProfiles=True, saveUserProfiles=True, max_workers=None, gen_cars=True):
+    def generateDemands(self, calcUserProfiles=True, saveUserProfiles=True, max_workers=None, gen_cars=True,
+                        flat_max_workers=None):
         """
         Generate demand profiles for all buildings.
 
@@ -344,16 +345,20 @@ class Datahandler:
         saveUserProfiles : bool, optional
             Whether generated user profiles should be saved.
         max_workers : int, optional
+            Maximum number of parallel workers for the buildings.
             If None, BUILDING_MAX_WORKERS from the config is used.
         gen_cars : bool, optional
             Whether car profiles should be generated.
-        use_multiprocessing : str
-            ProcessPoolExecutor or ThreadPoolExecutor is used.
+        flat_max_workers : int, optional
+            Maximum number of workers for the flats of one building (only used with FLAT_PARALLELIZATION).
+            If None, FLAT_MAX_WORKERS from the config is used.
         """
         demand_generation.generate_demands(self, calcUserProfiles=calcUserProfiles, saveUserProfiles=saveUserProfiles,
-                                           max_workers=max_workers, gen_cars=gen_cars)
+                                           max_workers=max_workers, gen_cars=gen_cars,
+                                           flat_max_workers=flat_max_workers)
 
-    def generateDistrictComplete(self, calcUserProfiles=True, saveUserProfiles=True, gen_cars=True, designEnergyhub=None):
+    def generateDistrictComplete(self, calcUserProfiles=True, saveUserProfiles=True, gen_cars=True, designEnergyhub=None,
+                                 max_workers=None, flat_max_workers=None, fast_el_profiles=None):
         """
         All in one solution for district and demand generation.
         Within a clustered time series, data points are aggregated across different time periods
@@ -376,18 +381,32 @@ class Datahandler:
             DESIGN_ENERGY_HUB from the configuration (default False).
             An explicit True or False overrides the configuration; a heat-grid
             connection always triggers energy-hub design.
-        
+        max_workers: int or None, optional
+            Maximum number of parallel workers for the buildings. None uses
+            BUILDING_MAX_WORKERS from the configuration.
+        flat_max_workers: int or None, optional
+            Maximum number of workers for the flats of one building (only used with
+            FLAT_PARALLELIZATION). None uses FLAT_MAX_WORKERS from the configuration.
+        fast_el_profiles: bool or None, optional
+            Use the fast electricity profiles of richardsonpy. None uses FAST_EL_PROFILES
+            from the configuration. An explicit value overrides the configuration and is
+            kept in this Datahandler for later calls.
+
         Returns
         -------
         None.
         """
         if designEnergyhub is None:
             designEnergyhub = self.design_energy_hub
+        # Read when the users are created (generateBuildings) and in generateDemands
+        if fast_el_profiles is not None:
+            self.fast_el_profiles = fast_el_profiles
 
         self.generateEnvironment()
         self.initializeBuildings()
         self.generateBuildings()
-        self.generateDemands(calcUserProfiles, saveUserProfiles, gen_cars=gen_cars)
+        self.generateDemands(calcUserProfiles, saveUserProfiles, max_workers=max_workers, gen_cars=gen_cars,
+                             flat_max_workers=flat_max_workers)
         self.designDecentralDevices(saveGenerationProfiles=True)
 
         # Central energy supply: a thermal network, an energy hub, or both

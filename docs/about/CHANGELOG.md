@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- `generateDistrictComplete` has the new optional arguments `max_workers`, `flat_max_workers` and
+  `fast_el_profiles` (#191). None keeps the values of `BUILDING_MAX_WORKERS`, `FLAT_MAX_WORKERS` and
+  `FAST_EL_PROFILES` from the config, an explicit value overrides them. `generateDemands` also takes
+  `flat_max_workers`
 - Partial retrofit of residential buildings (#181): optional scenario columns `retrofit_wall`, `retrofit_window`,
   `retrofit_roof` and `retrofit_floor` set the retrofit level of one envelope component; `partial_retrofit = 1` draws
   one to three retrofitted components according to IWU (2018), Tables 63 and 64, reproducible with `RANDOM_SEED`.

@@ -171,7 +171,8 @@ def run_demand_worker(context, building, calcUserProfiles, saveUserProfiles, gen
     }
 
 
-def generate_demands(data, calcUserProfiles=True, saveUserProfiles=True, max_workers=None, gen_cars=True):
+def generate_demands(data, calcUserProfiles=True, saveUserProfiles=True, max_workers=None, gen_cars=True,
+                     flat_max_workers=None):
     """
     Generate demand profiles for all buildings.
 
@@ -185,8 +186,9 @@ def generate_demands(data, calcUserProfiles=True, saveUserProfiles=True, max_wor
         Maximum number of parallel workers. If None, BUILDING_MAX_WORKERS from the config is used.
     gen_cars : bool, optional
         Whether car profiles should be generated.
-    use_multiprocessing : str
-        ProcessPoolExecutor or ThreadPoolExecutor is used.
+    flat_max_workers : int, optional
+        Maximum number of workers for the flats of one building (only used with FLAT_PARALLELIZATION).
+        If None, FLAT_MAX_WORKERS from the config is used.
     """
 
     if max_workers is None:
@@ -202,6 +204,8 @@ def generate_demands(data, calcUserProfiles=True, saveUserProfiles=True, max_wor
     # ------------------------------------------------------------------
     # The same worker and context are used in threads and in processes
     context = demand_context(data)
+    if flat_max_workers is not None:
+        context["flat_max_workers"] = flat_max_workers
     action = "Calculating" if calcUserProfiles else "Loading"
     logger.info(f"{action} demands of {data.buildings_total} buildings with {data.parallelization} "
                 f"({max_workers} workers).")
